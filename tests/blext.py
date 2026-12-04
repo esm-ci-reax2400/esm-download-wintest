@@ -75,6 +75,10 @@ class H2(BaseHTTPRequestHandler):
         body = EP.get(self.path.split("?")[0])
         if body is None:
             self.send_response(404); self.end_headers(); self.wfile.write(b"not found"); return
+        # A request made by a script carries a Referer; a real page load does not.
+        # This is the shape of a site that refuses fetches but serves its pages.
+        if self.headers.get("Referer") and "/3" not in self.path:
+            self.send_response(403); self.end_headers(); self.wfile.write(b"blocked"); return
         b = body.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -139,6 +143,11 @@ with sync_playwright() as pw:
             if "تمت إضافة" in status or "لم أجد" in status or "تعذر" in status:
                 break
         pg.screenshot(path=os.path.join(OUT, "blext-panel.png"))
+        ver = pg.evaluate("""() => {
+          const host = [...document.documentElement.children].find(e => e.shadowRoot && e.shadowRoot.querySelector('#ver'));
+          return host ? host.shadowRoot.querySelector('#ver').textContent : '';
+        }""")
+        rec("panel shows the extension version", "1.1.0" in ver, ver[:60])
         rec("panel reports the batch was added", "تمت إضافة 2" in status, status[:220])
         rec("panel names the episode the site blocked", "3:" in status, status[:220])
 
