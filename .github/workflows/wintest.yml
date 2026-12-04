@@ -25,10 +25,11 @@ jobs:
         shell: pwsh
         run: |
           $dir = "$env:LOCALAPPDATA\ESM-Download"
+          New-Item -ItemType Directory -Force -Path out | Out-Null
           Start-Process "$dir\ESM-Download.exe"
           $ok = $false
           for ($i=0; $i -lt 40; $i++) { Start-Sleep 1; try { $r = Invoke-RestMethod http://127.0.0.1:6801/app/version -TimeoutSec 2; $ok=$true; break } catch {} }
-          if (!$ok) { Get-Content "$dir\scripts\start.log" -ErrorAction SilentlyContinue; throw "helper never answered" }
+          if (!$ok) { Get-Content "$dir\scripts\start.log" -ErrorAction SilentlyContinue; "--- helper.log ---" | Tee-Object -FilePath out\helper-log.txt; Get-Content "$dir\scripts\helper.log" -ErrorAction SilentlyContinue | Tee-Object -FilePath out\helper-log.txt -Append; throw "helper never answered" }
           "version: $($r.version)"
           Start-Sleep 5
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing

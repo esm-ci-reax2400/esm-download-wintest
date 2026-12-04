@@ -134,7 +134,11 @@ for _ in range(20):
 rec("watched folder added the file on its own", seen, "")
 rec("watched folder moved the file to added/", os.path.exists(os.path.join(WD, "added", "test.metalink")), str(os.listdir(WD)))
 
-# 11. file associations registered by the installer
+# 11. the tray's Open action really opens the app window
+aw = call("POST", "/appwindow", {})
+rec("tray Open launches an app window", aw.get("ok") is True, json.dumps(aw)[:200])
+
+# 12. file associations registered by the installer
 import subprocess
 def assoc(ext):
     try:
