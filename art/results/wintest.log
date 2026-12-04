@@ -1,0 +1,12 @@
+PASS helper version - 1.0.0
+PASS appurl windows paths - C:\Users\runneradmin\AppData\Local\ESM-Download
+PASS yt-dlp status - {"version": "2026.11.23", "path": "C:\\Users\\runneradmin\\AppData\\Local\\ESM-Download\\bin\\yt-dlp.exe", "age_days": 0
+PASS aria2 download 1 MB to path with space - complete
+PASS video job accepted - {'started': True, 'job': '3553e32075', 'dir': 'D:\\a\\_temp\\esm dl test'}
+PASS yt-dlp.exe video download finished - finished D:\a\_temp\esm dl test\Bowie Unleashed： Clay Pencil Showcase.mp4 799434
+PASS open progress window call - {'ok': True}
+PASS open folder call - {'ok': True}
+PASS open refuses exe - {'ok': False, 'blocked': True, 'error': 'ESM does not launch programs or scripts (.exe) for you. Use Open folder and run
+PASS queues api - {'queues': [], 'pending': None}
+PASS aria2c.exe running
+SUMMARY 11 passed of 11
