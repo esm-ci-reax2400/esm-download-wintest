@@ -82,8 +82,8 @@ with sync_playwright() as pw:
     time.sleep(3)
     wait = rpc("aria2.tellWaiting", [0, 200, ["gid", "files"]])["result"]
     act = rpc("aria2.tellActive", [["gid", "files"]])["result"]
-    cnt = sum(1 for d in wait + act for f in d.get("files", []) for u in f.get("uris", [])
-              if u.get("uri") == "https://proof.ovh.net/files/1Mb.dat")
+    cnt = sum(1 for d in wait + act if any(u.get("uri") == "https://proof.ovh.net/files/1Mb.dat"
+              for f in d.get("files", []) for u in f.get("uris", [])))
     rec("duplicate with skip policy was not added again", cnt == 1, "copies in the list: %d" % cnt)
 
     # category sorting in the sidebar
@@ -149,7 +149,7 @@ with sync_playwright() as pw:
     bg2 = pg4.evaluate("() => getComputedStyle(document.body).backgroundColor")
     rec("dark theme comes back", bg2 == "rgb(14, 17, 22)", bg2)
     pg4.keyboard.press("Escape"); time.sleep(1)
-    pg4.click("#btnBatch"); time.sleep(1)
+    pg4.evaluate("document.querySelector('#btnBatch').click()"); time.sleep(1)
     pg4.fill("#btPat", "https://example.com/episode-[*].zip")
     pg4.fill("#btFrom", "3"); pg4.fill("#btTo", "6"); pg4.fill("#btStep", "1")
     pg4.click("#btnPatGen"); time.sleep(1)

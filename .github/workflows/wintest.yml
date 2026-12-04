@@ -50,6 +50,7 @@ jobs:
           "ui exit: $LASTEXITCODE" | Tee-Object -FilePath out\ui-exit.txt -Append
           python tests/blext.py 2>&1 | Tee-Object -FilePath out\blext.log
           "blext exit: $LASTEXITCODE" | Tee-Object -FilePath out\blext-exit.txt -Append
+          python tests/ytsend.py 2>&1 | Tee-Object -FilePath out\ytsend.log
           $LASTEXITCODE | Out-File out\exit.txt
       - name: Uninstall
         if: always()
