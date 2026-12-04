@@ -178,8 +178,16 @@ with sync_playwright() as pw:
       };
     }""")
     pgq.fill("#addUrl", "https://www.youtube.com/watch?v=abc123")
-    time.sleep(3)
+    fired = pgq.evaluate("""async () => {
+      const f = window.refreshVidRow;
+      if (typeof f !== 'function') return 'no-function';
+      document.getElementById('addUrl').dispatchEvent(new Event('input', {bubbles: true}));
+      await f();
+      return 'ran';
+    }""")
+    time.sleep(1)
     qtxt = pgq.inner_text("#addQuality")
+    rec("the quality-error path actually ran", fired == "ran", str(fired))
     qpwn = pgq.evaluate("() => !!window.__pwn3")
     qimgs = pgq.evaluate("() => document.querySelectorAll('#addQuality img').length")
     rec("markup in a quality error is shown literally", "<img" in qtxt and not qpwn and qimgs == 0,
