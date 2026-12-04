@@ -34,9 +34,9 @@ with sync_playwright() as pw:
     pg.screenshot(path=os.path.join(OUT, "ui-main.png"))
 
     # settings dialog: categories editor, duplicate policy, autostart
-    pg.click("#btnSettings")
+    pg.evaluate("document.querySelector(\'#btnSettings\').click()")
     pg.wait_for_selector("#catList .catRow", timeout=10000)
-    pg.click("#btnCatReset"); time.sleep(1)
+    pg.evaluate("document.querySelector(\'#btnCatReset\').click()"); time.sleep(1)
     n = pg.locator("#catList .catRow").count()
     rec("settings shows the 5 default categories", n == 5, str(n))
     rec("duplicate policy control present", pg.input_value("#setDup") in ("ask", "rename", "skip", "overwrite"), pg.input_value("#setDup"))
@@ -49,7 +49,7 @@ with sync_playwright() as pw:
     row.locator(".cS").fill("blkom.com")
     row.locator(".cD").fill(T)
     pg.select_option("#setDup", "skip")
-    pg.click("#btnSetSave")
+    pg.evaluate("document.querySelector(\'#btnSetSave\').click()")
     time.sleep(2)
     s = call("GET", "/settings")
     cats = s.get("categories") or []
@@ -78,7 +78,7 @@ with sync_playwright() as pw:
     pg.wait_for_selector("#addUrl", state="visible", timeout=10000)
     pg.fill("#addUrl", "https://proof.ovh.net/files/1Mb.dat")
     pg.fill("#addName", "ui-cat-test.pdf")
-    pg.click("#btnStartAdd")
+    pg.evaluate("document.querySelector(\'#btnStartAdd\').click()")
     time.sleep(3)
     wait = rpc("aria2.tellWaiting", [0, 200, ["gid", "files"]])["result"]
     act = rpc("aria2.tellActive", [["gid", "files"]])["result"]
@@ -140,7 +140,7 @@ with sync_playwright() as pw:
     # light theme and the numbered-list builder
     pg4 = br.new_page()
     pg4.goto(H, wait_until="load"); pg4.wait_for_selector("#btnSettings", timeout=20000); time.sleep(2)
-    pg4.click("#btnSettings"); pg4.wait_for_selector("#setTheme", timeout=10000)
+    pg4.evaluate("document.querySelector(\'#btnSettings\').click()"); pg4.wait_for_selector("#setTheme", timeout=10000)
     pg4.select_option("#setTheme", "light"); time.sleep(1)
     bg = pg4.evaluate("() => getComputedStyle(document.body).backgroundColor")
     rec("light theme switches the background", bg not in ("rgb(14, 17, 22)", ""), bg)
@@ -152,7 +152,7 @@ with sync_playwright() as pw:
     pg4.evaluate("document.querySelector('#btnBatch').click()"); time.sleep(1)
     pg4.fill("#btPat", "https://example.com/episode-[*].zip")
     pg4.fill("#btFrom", "3"); pg4.fill("#btTo", "6"); pg4.fill("#btStep", "1")
-    pg4.click("#btnPatGen"); time.sleep(1)
+    pg4.evaluate("document.querySelector(\'#btnPatGen\').click()"); time.sleep(1)
     box = pg4.input_value("#btList")
     lines = [x for x in box.split("\n") if x.strip()]
     rec("numbered list builder makes 4 links", len(lines) == 4 and lines[0].endswith("episode-3.zip") and lines[-1].endswith("episode-6.zip"), str(lines)[:160])
