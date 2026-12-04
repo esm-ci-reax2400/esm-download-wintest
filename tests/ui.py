@@ -94,6 +94,48 @@ with sync_playwright() as pw:
     pg.click('.side-item[data-f="vid"]'); time.sleep(1)
     txt_vid = pg.inner_text("#rows")
     rec("Videos filter hides the PDF", "ui-cat-test.pdf" not in txt_vid, txt_vid.replace("\n", " | ")[:120])
+    # the shipped blkom parser, on a page shaped like a real episode page
+    episode = """<!doctype html><html><head><meta charset="utf-8"><title>Psyren</title></head><body>
+      <h1>Psyren</h1>
+      <div class="modal-body direct-download">
+        <a href="https://bkvideo.site/video/aaa111/download?s=t1">360p 44 MiB</a>
+        <a href="https://bkvideo.site/video/bbb222/download?s=t2">480p 72.31 MiB</a>
+        <a href="https://bkvideo.site/video/ccc333/download?s=t3">720p 114.24 MiB</a>
+        <a href="https://bkvideo.site/video/ddd444/download?s=t4">1080p 241.06 MiB</a>
+      </div>
+      <a href="https://www.blkom.com/anime/psyren/download">premium bulk page</a>
+      <a href="https://www.blkom.com/watch/psyren/1">الحلقة : 1</a>
+      <a href="https://www.blkom.com/watch/psyren/2">الحلقة : 2</a>
+      <a href="https://www.blkom.com/watch/another-show/9">الحلقة : 9</a>
+    </body></html>"""
+    pg2 = br.new_page()
+    pg2.set_content(episode)
+    pg2.add_script_tag(path=os.path.join(D, "extension-chrome", "blkom-parse.js"))
+    r = pg2.evaluate("""() => { const L = ESMBlkom.qualityLinks(document);
+        return {n: L.length, top: L[0] && L[0].quality, pick720: ESMBlkom.pick(L, 720).quality,
+                best: ESMBlkom.pick(L, 'best').quality, low: ESMBlkom.pick(L, 240).quality,
+                eps: ESMBlkom.episodes(document, 'psyren').map(e => e.n),
+                name: ESMBlkom.fileName('Psyren', 6, 720)}; }""")
+    rec("blkom parser finds the 4 quality links", r["n"] == 4 and r["top"] == 1080, json.dumps(r)[:160])
+    rec("blkom parser picks 720p and falls back correctly", r["pick720"] == 720 and r["best"] == 1080 and r["low"] == 360, str(r))
+    rec("blkom parser lists the episodes of this anime only", r["eps"] == [1, 2], str(r["eps"]))
+    rec("blkom file name", r["name"] == "[Blkom.com] Psyren Ep6 [720p].mp4", r["name"])
+
+    anime = """<!doctype html><html><head><meta charset="utf-8"><title>Psyren</title></head><body>
+      <h1>Psyren</h1>
+      <a href="https://www.blkom.com/watch/psyren/1">الحلقة : 1</a>
+      <a href="https://www.blkom.com/watch/psyren/2">الحلقة : 2</a></body></html>"""
+    pg3 = br.new_page()
+    pg3.route("https://www.blkom.com/anime/psyren",
+              lambda route: route.fulfill(status=200, content_type="text/html; charset=utf-8", body=anime))
+    pg3.goto("https://www.blkom.com/anime/psyren")
+    pg3.add_script_tag(path=os.path.join(D, "extension-chrome", "blkom-parse.js"))
+    pg3.add_script_tag(path=os.path.join(D, "extension-chrome", "blkom.js"))
+    time.sleep(1)
+    label = pg3.evaluate("""() => { const h = [...document.documentElement.children].find(e => e.shadowRoot && e.shadowRoot.querySelector('#btn'));
+        return h ? h.shadowRoot.querySelector('#btn').textContent.trim() : null; }""")
+    rec("blkom button is added on an anime page", label is not None and "ESM" in label, str(label))
+    pg3.screenshot(path=os.path.join(OUT, "ui-blkom-button.png"))
     br.close()
 rpc("aria2.remove", [g])
 print("SUMMARY", sum(1 for _, ok in res if ok), "passed of", len(res))

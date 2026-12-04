@@ -87,7 +87,19 @@ call("POST", "/autostart", {"enabled": False})
 a2 = call("GET", "/autostart")
 rec("autostart off removes the Run key", a2.get("enabled") is False, str(a2)[:120])
 
-# 8. file associations registered by the installer
+# 8. batch add (the blkom button path): one named folder, paused entries, names kept
+b1 = call("POST", "/batchadd", {"folder": "Anime Test", "items": [
+    {"url": "https://proof.ovh.net/files/1Mb.dat", "name": "[Blkom.com] Test Ep1 [720p].mp4", "referer": "https://www.blkom.com/"},
+    {"url": "https://proof.ovh.net/files/10Mb.dat", "name": "[Blkom.com] Test Ep2 [720p].mp4", "referer": "https://www.blkom.com/"}]})
+time.sleep(2)
+rec("batch add returns a folder and two entries", b1.get("added") == 2 and b1.get("dir", "").endswith("Anime Test"), json.dumps(b1)[:200])
+w2 = rpc("aria2.tellWaiting", [0, 200, ["gid", "status", "files"]])["result"]
+names = [os.path.basename(f.get("path", "")) for d in w2 for f in d.get("files", [])]
+rec("batch entries are paused with the given names", "[Blkom.com] Test Ep1 [720p].mp4" in names and "[Blkom.com] Test Ep2 [720p].mp4" in names, str(names)[:200])
+b2 = call("POST", "/batchadd", {"folder": "Anime Test", "items": [{"url": "not a url", "name": "bad.bin"}]})
+rec("batch add reports a bad link instead of failing", b2.get("ok") is True and b2.get("added") == 0 and len(b2.get("errors") or []) == 1, json.dumps(b2)[:200])
+
+# 9. file associations registered by the installer
 import subprocess
 def assoc(ext):
     try:
