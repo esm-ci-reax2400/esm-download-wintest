@@ -177,7 +177,7 @@ with sync_playwright() as pw:
         return of(u, o);
       };
     }""")
-    pgq.fill("#addUrl", "https://example.com/watch?v=abc123")
+    pgq.fill("#addUrl", "https://www.youtube.com/watch?v=abc123")
     time.sleep(3)
     qtxt = pgq.inner_text("#addQuality")
     qpwn = pgq.evaluate("() => !!window.__pwn3")
@@ -193,8 +193,11 @@ with sync_playwright() as pw:
     pgs.evaluate("document.querySelector('#btnSettings').click()")
     pgs.wait_for_selector("#setBrowserLogin", timeout=10000)
     sw = pgs.evaluate("() => ({on: document.getElementById('setBrowserLogin').checked, label: document.getElementById('setBrowserLogin').parentElement.parentElement.querySelector('label').textContent})")
-    rec("browser login switch ships off with a plain label",
-        sw["on"] is False and "browser login" in sw["label"].lower(), "%s / %s" % (sw["on"], sw["label"][:60]))
+    truth = call("GET", "/settings")
+    tv = bool((truth.get("settings") or truth).get("browserLogin"))
+    rec("browser login switch is labelled and shows the helper's own value",
+        "browser login" in sw["label"].lower() and sw["on"] == tv,
+        "switch=%s helper=%s label=%s" % (sw["on"], tv, sw["label"][:50]))
     pgs.screenshot(path=os.path.join(OUT, "ui-browser-login.png"))
     pgs.close()
 

@@ -15,6 +15,9 @@ def call(m, u, b=None, t=30):
 def rpc(m, p):
     b = json.dumps({"jsonrpc": "2.0", "id": "x", "method": m, "params": ["token:" + sec] + p}).encode()
     return json.loads(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:6800/jsonrpc", data=b), timeout=30).read())
+st = call("GET", "/settings")
+_sv = (st.get("settings") if isinstance(st.get("settings"), dict) else st) or {}
+rec("browser login is off on a fresh install", _sv.get("browserLogin") is False, "browserLogin=%r" % (_sv.get("browserLogin"),))
 v = call("GET", "/app/version"); rec("helper version", bool(v.get("version")) and str(v.get("version")).count(".") == 2, str(v.get("version")))
 a = call("GET", "/appurl"); rec("appurl windows paths", "\\" in str(a.get("install")), str(a.get("install")))
 y = call("GET", "/ytdlp/status"); rec("yt-dlp status", "yt-dlp" in json.dumps(y), json.dumps(y)[:120])
