@@ -50,5 +50,10 @@ q = call("GET", "/queues"); rec("queues api", "_err" not in q, str(q)[:100])
 # pause / remove through windows process kill
 pr = subprocess.run(["tasklist"], capture_output=True, text=True).stdout
 rec("aria2c.exe running", "aria2c.exe" in pr)
+try:
+    import ctypes
+    from PIL import ImageGrab
+except Exception:
+    pass
 print("SUMMARY", sum(1 for _, ok in res if ok), "passed of", len(res))
 sys.exit(0 if all(ok for _, ok in res) else 1)
