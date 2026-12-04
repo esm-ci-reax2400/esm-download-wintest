@@ -158,7 +158,7 @@ with sync_playwright() as pw:
         rec("panel reports the batch was added", "تمت إضافة 2" in status, status[:220])
         rec("panel names the episode the site blocked", "3:" in status, status[:220])
 
-        w = rpc("aria2.tellWaiting", [0, 100]).get("result") or []
+        w = (rpc("aria2.tellWaiting", [0, 100]).get("result") or []) + (rpc("aria2.tellActive", []).get("result") or [])
         names = []
         for it in w:
             try:
@@ -169,6 +169,17 @@ with sync_playwright() as pw:
         rec("two episodes queued in ESM", len([n for n in names if "Blkom.com" in n]) >= 2, str(names)[:220])
         rec("720p link chosen for episode 1", any("Ep1 [720p]" in n for n in names), str(names)[:220])
         rec("480p link chosen for episode 2", any("Ep2 [480p]" in n for n in names), str(names)[:220])
+
+        # the app's own list must show what the panel claims it added
+        app = ctx.new_page()
+        app.goto(H, wait_until="load")
+        app.wait_for_selector("#btnSettings", timeout=25000)
+        time.sleep(5)
+        rows = app.inner_text("#rows")
+        rec("the app list shows the episodes the panel added",
+            "Tantei wa Mou" in rows and "Ep1" in rows, rows.replace("\n", " | ")[:200])
+        app.screenshot(path=os.path.join(OUT, "blext-app.png"))
+        app.close()
 
     ctx.close()
 
