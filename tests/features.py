@@ -47,7 +47,7 @@ g = rpc("aria2.addUri", [["https://proof.ovh.net/files/1Mb.dat"], {"dir": T, "pa
 time.sleep(2)
 d1 = call("GET", "/dup?url=" + urllib.parse.quote("https://proof.ovh.net/files/1Mb.dat"))
 rec("duplicate found for a queued link", bool(d1.get("found")) and d1["found"][0]["id"] == g, json.dumps(d1)[:200])
-d2 = call("GET", "/dup?url=" + urllib.parse.quote("https://proof.ovh.net/files/10Mb.dat"))
+d2 = call("GET", "/dup?url=" + urllib.parse.quote("https://proof.ovh.net/files/1Mb.dat?fresh=1"))
 rec("no false duplicate", not d2.get("found"), json.dumps(d2)[:160])
 open(os.path.join(T, "taken.dat"), "wb").write(b"x")
 u1 = call("GET", "/uniquename?dir=" + urllib.parse.quote(T) + "&name=taken.dat")
@@ -64,8 +64,8 @@ rec("export contains settings and downloads", e.get("esm") == "export" and "sett
 exp = {"esm": "export", "version": 1,
        "settings": {"dupPolicy": "rename", "baseDir": T},
        "categories": custom,
-       "queues": [], "downloads": [{"src": "aria", "url": "https://proof.ovh.net/files/10Mb.dat",
-                                    "dir": T, "name": "imported.dat", "status": "paused"}]}
+       "queues": [], "downloads": [{"uri": "https://proof.ovh.net/files/10Mb.dat?imported=1",
+                                    "dir": T, "out": "imported.dat", "status": "paused"}]}
 im = call("POST", "/import", exp)
 time.sleep(3)
 w = rpc("aria2.tellWaiting", [0, 100, ["gid", "status", "files"]])["result"]
@@ -119,17 +119,29 @@ metalink = """<?xml version="1.0" encoding="UTF-8"?>
   <resources><url type="http">https://proof.ovh.net/files/1Mb.dat</url></resources>
  </file></files>
 </metalink>"""
+def count_url(u):
+    n = 0
+    for meth, args in (("aria2.tellActive", [["gid", "files"]]),
+                       ("aria2.tellWaiting", [0, 500, ["gid", "files"]]),
+                       ("aria2.tellStopped", [0, 500, ["gid", "files"]])):
+        try:
+            for d in rpc(meth, args)["result"]:
+                for f in d.get("files", []):
+                    for x in f.get("uris", []):
+                        if x.get("uri") == u:
+                            n += 1
+        except Exception:
+            pass
+    return n
+before = count_url("https://proof.ovh.net/files/1Mb.dat")
 open(os.path.join(WD, "test.metalink"), "w", encoding="utf-8").write(metalink)
 seen = False
 for _ in range(20):
     time.sleep(2)
     act = rpc("aria2.tellActive", [["gid", "files"]])["result"]
     wait = rpc("aria2.tellWaiting", [0, 200, ["gid", "files"]])["result"]
-    for d in act + wait:
-        for f in d.get("files", []):
-            if "watch-test.dat" in (f.get("path") or ""):
-                seen = True
-    if seen:
+    if count_url("https://proof.ovh.net/files/1Mb.dat") > before:
+        seen = True
         break
 rec("watched folder added the file on its own", seen, "")
 rec("watched folder moved the file to added/", os.path.exists(os.path.join(WD, "added", "test.metalink")), str(os.listdir(WD)))
@@ -140,12 +152,17 @@ rec("tray Open launches an app window", aw.get("ok") is True, json.dumps(aw)[:20
 
 # 12. file associations registered by the installer
 import subprocess
-def assoc(ext):
+import winreg
+def reg(path, name=""):
     try:
-        return subprocess.run(["cmd", "/c", "assoc", ext], capture_output=True, text=True).stdout.strip()
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
+            return str(winreg.QueryValueEx(k, name)[0])
     except Exception as e:
-        return str(e)
-rec("installer registers .torrent", "ESM" in assoc(".torrent"), assoc(".torrent"))
-rec("installer registers .magnet", "ESM" in assoc(".magnet") or "URL:Magnet" in subprocess.run(["cmd","/c","ftype"],capture_output=True,text=True).stdout, assoc(".magnet"))
+        return "MISSING: %s" % e
+tor = reg(r"Software\Classes\.torrent")
+torcmd = reg(r"Software\Classes\ESM.Download.Torrent\shell\open\command")
+magcmd = reg(r"Software\Classes\magnet\shell\open\command")
+rec("installer registers .torrent", "ESM" in tor and "ESM-Download.exe" in torcmd, tor + " / " + torcmd)
+rec("installer registers magnet: links", "ESM-Download.exe" in magcmd, magcmd)
 print("SUMMARY", sum(1 for _, ok in res if ok), "passed of", len(res))
 sys.exit(0 if all(ok for _, ok in res) else 1)

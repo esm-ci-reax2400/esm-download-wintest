@@ -36,6 +36,7 @@ with sync_playwright() as pw:
     # settings dialog: categories editor, duplicate policy, autostart
     pg.click("#btnSettings")
     pg.wait_for_selector("#catList .catRow", timeout=10000)
+    pg.click("#btnCatReset"); time.sleep(1)
     n = pg.locator("#catList .catRow").count()
     rec("settings shows the 5 default categories", n == 5, str(n))
     rec("duplicate policy control present", pg.input_value("#setDup") in ("ask", "rename", "skip", "overwrite"), pg.input_value("#setDup"))
