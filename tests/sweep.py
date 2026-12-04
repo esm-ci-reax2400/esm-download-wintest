@@ -50,7 +50,9 @@ with sync_playwright() as pw:
             pg.evaluate("document.querySelectorAll('.overlay.show').forEach(o=>o.classList.remove('show'))")
         except Exception as e: rec(sel, False, str(e)[:160])
     # sidebar filters
-    for f in ("all", "prog", "doc", "vid", "pl", "tor", "active", "paused", "complete"):
+    rec("sidebar has a Queued section with a count", pg.evaluate("!!document.getElementById('cWait')"),
+        pg.evaluate("(document.getElementById('cWait')||{}).textContent"))
+    for f in ("all", "prog", "doc", "vid", "pl", "tor", "waiting", "active", "paused", "complete"):
         try:
             pg.evaluate("document.querySelector('.side-item[data-f=\"%s\"]').click()" % f); time.sleep(.3)
             rec("sidebar filter %s" % f, True)

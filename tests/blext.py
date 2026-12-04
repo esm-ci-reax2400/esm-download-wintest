@@ -156,6 +156,8 @@ with sync_playwright() as pw:
         }""")
         rec("panel shows the extension version", "1.1.0" in ver, ver[:60])
         rec("panel reports the batch was added", "تمت إضافة 2" in status, status[:220])
+        rec("panel says whether they are queued or downloading",
+            ("قائمة الانتظار" in status) or ("بدأ تحميلها" in status) or ("بتحمل الآن" in status), status[:200])
         rec("panel names the episode the site blocked", "3:" in status, status[:220])
 
         w = (rpc("aria2.tellWaiting", [0, 100]).get("result") or []) + (rpc("aria2.tellActive", []).get("result") or [])
