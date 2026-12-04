@@ -68,7 +68,7 @@ class Site(http.server.BaseHTTPRequestHandler):
         cookie = self.headers.get("Cookie") or ""
         SITE_SEEN.append((path, cookie))
         if path == "/public":
-            links = "".join('<a href="/chapter/%d">Chapter %d</a>' % (i, i) for i in range(1, 3))
+            links = "".join('<a href="/chapter/%d">Chapter %d</a>' % (i, i) for i in range(1, 4))
             body = ("<html><head><title>Public</title></head><body>%s</body></html>" % links).encode()
             self.send_response(200); self.send_header("Content-Type", "text/html")
             self.send_header("Content-Length", str(len(body))); self.end_headers()
@@ -84,6 +84,10 @@ class Site(http.server.BaseHTTPRequestHandler):
             self.send_response(200); self.send_header("Content-Type", "text/html")
             self.send_header("Content-Length", str(len(body))); self.end_headers()
             self.wfile.write(body); return
+        if path == "/jump2":
+            self.send_response(302)
+            self.send_header("Location", "/public")
+            self.end_headers(); return
         if path == "/jump":
             self.send_response(302)
             self.send_header("Location", "http://127.0.0.1:%d/secret" % PORTB)
@@ -123,6 +127,18 @@ for cls, port in ((Site, PORTA), (Cdn, PORTB)):
 
 SITE = "http://127.0.0.1:%d" % PORTA
 CDN = "http://127.0.0.1:%d" % PORTB
+
+# --- 0. the switch is off by default: no session can be minted, and the page still reads
+post("/settings", {"browserLogin": "0"})   # explicitly the shipped default, whatever an earlier run saved
+off = post("/session", {"url": SITE + "/series", "cookies": [{"name": "sid", "value": "ok", "path": "/", "domain": "127.0.0.1", "secure": False, "hostOnly": True}]})
+rec("browser login is off by default", not (off.get("token") or ""), "token=%r" % (off.get("token"),))
+o2 = post("/manga/analyze", {"url": SITE + "/public"})
+rec("public pages still read with browser login off", len(o2.get("chapters") or []) == 3, "%d chapters" % len(o2.get("chapters") or []))
+o3 = post("/manga/analyze", {"url": SITE + "/series"})
+rec("a site that needs a session says so and points at the switch",
+    "settings" in (o3.get("error") or "").lower() and "browser login" in (o3.get("error") or "").lower(),
+    (o3.get("error") or "")[:120])
+post("/settings", {"browserLogin": "1"})
 
 # --- 1. mint a session; the answer must not echo the cookie
 j = post("/session", {"url": SITE + "/series", "cookie": "sid=ok; theme=dark"})
@@ -223,6 +239,28 @@ got_public = [c for (pa, c) in SITE_SEEN if pa == "/public"]
 rec("a path-scoped cookie is not sent on another path", all("sid=" not in c for c in got_public),
     str(got_public[:2])[:120])
 rec("the public page still reads without the session", bool(got_public), "%d requests" % len(got_public))
+
+# --- 9c. the video path takes a session, never a cookie in the body
+v1 = post_noauth("/download", {"url": SITE + "/video.mp4", "format": "best", "session": tok})
+rec("the video path refuses an unauthenticated caller", (v1.get("error") == "not allowed") or (v1.get("_code") == 403), json.dumps(v1)[:80])
+for rel in ("extension-chrome/background.js", "extension-firefox/background.js"):
+    try:
+        txt = open(os.path.join(D, rel), encoding="utf-8", errors="ignore").read()
+    except OSError:
+        txt = ""
+    body = [ln for ln in txt.splitlines() if "'/download'" in ln or '"download"' in ln]
+    bad = [ln for ln in body if "cookie" in ln]
+    rec("the extension never sends a cookie to the video path", not bad, "; ".join(bad)[:160])
+
+# --- 9d. a redirect inside the same origin, out of the cookie's path, drops it
+SITE_SEEN.clear()
+j3 = post("/session", {"url": SITE + "/jump2", "cookies": [
+    {"name": "sid", "value": "ok", "path": "/jump2", "domain": "127.0.0.1", "secure": False, "hostOnly": True}]})
+tok3 = j3.get("token") or ""
+post("/manga/analyze", {"url": SITE + "/jump2", "session": tok3})
+after = [c for (pa, c) in SITE_SEEN if pa == "/public"]
+rec("a same-origin redirect out of the cookie path drops it", bool(after) and all("sid=" not in c for c in after),
+    str(after[:2])[:120])
 
 # --- 10. nothing secret in the helper log
 logp = os.path.join(D, "scripts", "helper.log")

@@ -160,6 +160,42 @@ with sync_playwright() as pw:
     box = pg4.input_value("#btList")
     lines = [x for x in box.split("\n") if x.strip()]
     rec("numbered list builder makes 4 links", len(lines) == 4 and lines[0].endswith("episode-3.zip") and lines[-1].endswith("episode-6.zip"), str(lines)[:160])
+    # a site's own error text must never become markup in the quality list
+    pgq = br.new_page(viewport={"width": 1440, "height": 900})
+    pgq.goto(H, wait_until="load")
+    pgq.wait_for_selector("#addUrl", timeout=20000)
+    pgq.evaluate("""() => {
+      const of = window.fetch;
+      window.fetch = (u, o) => {
+        const s = String(u && u.url ? u.url : u);
+        if (s.indexOf('/formats') >= 0) {
+          return Promise.resolve(new Response(JSON.stringify({error: '<img src=x onerror="window.__pwn3=1">boom'}),
+            {status: 500, headers: {'Content-Type': 'application/json'}}));
+        }
+        return of(u, o);
+      };
+    }""")
+    pgq.fill("#addUrl", "https://example.com/watch?v=abc123")
+    time.sleep(3)
+    qtxt = pgq.inner_text("#addQuality")
+    qpwn = pgq.evaluate("() => !!window.__pwn3")
+    qimgs = pgq.evaluate("() => document.querySelectorAll('#addQuality img').length")
+    rec("markup in a quality error is shown literally", "<img" in qtxt and not qpwn and qimgs == 0,
+        "shown=%r pwned=%s imgs=%d" % (qtxt[:90], qpwn, qimgs))
+    pgq.close()
+
+    # the browser-login switch ships off, in plain words
+    pgs = br.new_page(viewport={"width": 1440, "height": 900})
+    pgs.goto(H, wait_until="load")
+    pgs.wait_for_selector("#btnSettings", timeout=20000)
+    pgs.evaluate("document.querySelector('#btnSettings').click()")
+    pgs.wait_for_selector("#setBrowserLogin", timeout=10000)
+    sw = pgs.evaluate("() => ({on: document.getElementById('setBrowserLogin').checked, label: document.getElementById('setBrowserLogin').parentElement.parentElement.querySelector('label').textContent})")
+    rec("browser login switch ships off with a plain label",
+        sw["on"] is False and "browser login" in sw["label"].lower(), "%s / %s" % (sw["on"], sw["label"][:60]))
+    pgs.screenshot(path=os.path.join(OUT, "ui-browser-login.png"))
+    pgs.close()
+
     # a chapter title comes from the page: markup in it must show as text, never run
     import urllib.parse as _up
     payload = json.dumps({"url": "https://example.com/series", "title": "Hostile",
