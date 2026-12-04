@@ -99,7 +99,42 @@ rec("batch entries are paused with the given names", "[Blkom.com] Test Ep1 [720p
 b2 = call("POST", "/batchadd", {"folder": "Anime Test", "items": [{"url": "not a url", "name": "bad.bin"}]})
 rec("batch add reports a bad link instead of failing", b2.get("ok") is True and b2.get("added") == 0 and len(b2.get("errors") or []) == 1, json.dumps(b2)[:200])
 
-# 9. file associations registered by the installer
+# 9. tray icon + hotkey
+tr = call("GET", "/tray")
+rec("tray icon registered on Windows", tr.get("supported") is True and tr.get("icon") is True, json.dumps(tr)[:200])
+rec("global hotkey registered (Ctrl+Alt+D)", tr.get("hotkey") is True, json.dumps(tr)[:200])
+try:
+    import ctypes
+    hwnd = ctypes.windll.user32.FindWindowW("ESMDownloadTray", None)
+    rec("tray window exists", bool(hwnd) and hwnd == tr.get("hwnd"), "hwnd=%s tray=%s" % (hwnd, tr.get("hwnd")))
+except Exception as e:
+    rec("tray window exists", False, str(e)[:120])
+
+# 10. watched folder adds a metalink file by itself
+WD = os.path.join(T, "watch"); os.makedirs(WD, exist_ok=True)
+call("POST", "/settings", {"watchDir": WD})
+metalink = """<?xml version="1.0" encoding="UTF-8"?>
+<metalink version="3.0" xmlns="http://www.metalinker.org/">
+ <files><file name="watch-test.dat"><size>1048576</size>
+  <resources><url type="http">https://proof.ovh.net/files/1Mb.dat</url></resources>
+ </file></files>
+</metalink>"""
+open(os.path.join(WD, "test.metalink"), "w", encoding="utf-8").write(metalink)
+seen = False
+for _ in range(20):
+    time.sleep(2)
+    act = rpc("aria2.tellActive", [["gid", "files"]])["result"]
+    wait = rpc("aria2.tellWaiting", [0, 200, ["gid", "files"]])["result"]
+    for d in act + wait:
+        for f in d.get("files", []):
+            if "watch-test.dat" in (f.get("path") or ""):
+                seen = True
+    if seen:
+        break
+rec("watched folder added the file on its own", seen, "")
+rec("watched folder moved the file to added/", os.path.exists(os.path.join(WD, "added", "test.metalink")), str(os.listdir(WD)))
+
+# 11. file associations registered by the installer
 import subprocess
 def assoc(ext):
     try:
