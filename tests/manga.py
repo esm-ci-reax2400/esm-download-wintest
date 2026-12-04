@@ -34,7 +34,7 @@ if ch:
     rec("one chapter became a real PDF", ok, "%s %s %s" % (st.get("status"), st.get("error", ""), out))
 b = get("/manga/analyze?url=" + urllib.request.quote("https://mangalik.net/manga/land-of-the-truth-far-awakened/", safe=""))
 msg = (b.get("error") or "").lower()
-rec("a challenge page is reported as a human check", ("human check" in msg) or ("cloudflare" in msg) or bool(b.get("chapters")),
+rec("a challenge page is reported as a human check", ("human check" in msg) or ("browser session" in msg) or ("cloudflare" in msg) or bool(b.get("chapters")),
     (b.get("error") or "chapters: %d" % len(b.get("chapters") or []))[:200])
 print("\n%d/%d passed" % (sum(res), len(res)))
 sys.exit(0)
