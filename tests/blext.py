@@ -1,0 +1,162 @@
+"""blkom.com panel in a real browser with the unpacked extension loaded.
+
+Reproduces the user's real-machine failure shape: the anime page is served with
+a Content-Security-Policy that forbids the page itself from fetching anything
+(connect-src 'none'), which is what made the old content-script fetch die with
+"Failed to fetch". Episode pages come from a local server, so the run is
+deterministic; the extension background has to fetch them and parse the direct
+links out of the HTML.
+"""
+import json, os, sys, threading, time, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+D = os.environ["ESM_DIR"]
+EXT = os.path.join(D, "extension-chrome")
+sec = open(os.path.join(D, "scripts", "secret.txt")).read().strip()
+H = "http://127.0.0.1:6801"
+OUT = os.path.join(os.getcwd(), "out"); os.makedirs(OUT, exist_ok=True)
+res = []
+
+
+def rec(name, ok, note=""):
+    res.append((name, ok))
+    print(("PASS " if ok else "FAIL ") + name + (" - " + note if note else ""), flush=True)
+
+
+def call(m, u, b=None, t=30):
+    r = urllib.request.Request(H + u, data=json.dumps(b).encode() if b is not None else None,
+                               method=m, headers={"X-ESM-Token": sec, "Content-Type": "application/json"})
+    try:
+        return json.loads(urllib.request.urlopen(r, timeout=t).read().decode() or "{}")
+    except Exception as e:
+        return {"_err": str(e)[:200]}
+
+
+def rpc(m, p):
+    b = json.dumps({"jsonrpc": "2.0", "id": "x", "method": m, "params": ["token:" + sec] + p}).encode()
+    return json.loads(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:6800/jsonrpc", data=b), timeout=30).read())
+
+
+SLUG = "tantei-wa-mou-shindeiru-season-2"
+PORT = 8931
+BASE = "http://127.0.0.1:%d" % PORT
+
+
+def ep_page(links):
+    a = "".join('<div class="dl"><a href="%s">%s</a></div>' % (u, l) for u, l in links)
+    return ("<!doctype html><html dir=\"rtl\"><head><meta charset=\"utf-8\"><title>watch</title></head>"
+            "<body><h1>%s</h1>%s</body></html>" % (SLUG, a))
+
+
+EP = {
+    "/watch/%s/1" % SLUG: ep_page([("https://bkvideo.site/video/aaa111/download?s=tok1", "720p"),
+                                   ("https://bkvideo.site/video/aaa111/download?s=tok2", "360p")]),
+    "/watch/%s/2" % SLUG: ep_page([("https://bkvideo.site/video/bbb222/download?s=tok3", "480p")]),
+    # a Cloudflare interstitial instead of the page
+    "/watch/%s/3" % SLUG: "<!doctype html><html><head><title>Just a moment...</title></head>"
+                          "<body><div id=\"cf-chl\">Checking your browser before accessing blkom.com</div></body></html>",
+}
+
+ANIME = """<!doctype html><html dir="rtl"><head><meta charset="utf-8">
+<title>Tantei wa Mou, Shindeiru Season 2 | Blkom</title></head><body>
+<h1>Tantei wa Mou, Shindeiru Season 2</h1>
+<div class="eps">
+<a href="%s/watch/%s/1">الحلقة 1</a>
+<a href="%s/watch/%s/2">الحلقة 2</a>
+<a href="%s/watch/%s/3">الحلقة 3</a>
+</div></body></html>""" % (BASE, SLUG, BASE, SLUG, BASE, SLUG)
+
+
+class H2(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        body = EP.get(self.path.split("?")[0])
+        if body is None:
+            self.send_response(404); self.end_headers(); self.wfile.write(b"not found"); return
+        b = body.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+
+srv = ThreadingHTTPServer(("127.0.0.1", PORT), H2)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+# the extension reads its helper token from esm-token.js next to the manifest
+tok = os.path.join(EXT, "esm-token.js")
+if not os.path.exists(tok):
+    open(tok, "w").write('var ESM_RPC_SECRET = "%s";\n' % sec)
+print("token file: " + ("present" if os.path.exists(tok) else "missing"), flush=True)
+
+T = os.path.join(os.environ.get("RUNNER_TEMP", "C:\\Temp"), "esm-blext")
+os.makedirs(T, exist_ok=True)
+profile = os.path.join(T, "profile-" + str(int(time.time())))
+os.makedirs(profile, exist_ok=True)
+
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as pw:
+    ctx = pw.chromium.launch_persistent_context(
+        profile, channel="msedge", headless=True,
+        args=["--no-first-run", "--no-default-browser-check",
+              "--disable-extensions-except=" + EXT, "--load-extension=" + EXT])
+    pg = ctx.new_page()
+
+    def handler(route):
+        route.fulfill(status=200, content_type="text/html; charset=utf-8", body=ANIME,
+                      headers={"Content-Security-Policy":
+                               "default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'none'"})
+
+    pg.route("https://www.blkom.com/**", handler)
+    pg.goto("https://www.blkom.com/anime/" + SLUG, wait_until="load")
+    pg.wait_for_timeout(2500)
+    pg.screenshot(path=os.path.join(OUT, "blext-anime.png"))
+
+    got = pg.evaluate("""() => {
+      const host = [...document.documentElement.children].find(e => e.shadowRoot && e.shadowRoot.querySelector('#btn'));
+      if (!host) return {ok:false};
+      const r = host.shadowRoot;
+      return {ok:true, btn: r.querySelector('#btn').textContent, eps: r.querySelectorAll('#eps input').length};
+    }""")
+    rec("panel button appears on an anime page", got.get("ok") and got.get("eps") == 3, json.dumps(got)[:200])
+
+    if got.get("ok"):
+        pg.evaluate("""() => {
+          const host = [...document.documentElement.children].find(e => e.shadowRoot && e.shadowRoot.querySelector('#btn'));
+          const r = host.shadowRoot; r.querySelector('#btn').click(); r.querySelector('#go').click();
+        }""")
+        status = ""
+        for _ in range(60):
+            pg.wait_for_timeout(500)
+            status = pg.evaluate("""() => {
+              const host = [...document.documentElement.children].find(e => e.shadowRoot && e.shadowRoot.querySelector('#btn'));
+              return host ? host.shadowRoot.querySelector('#st').textContent : '';
+            }""")
+            if "تمت إضافة" in status or "لم أجد" in status or "تعذر" in status:
+                break
+        pg.screenshot(path=os.path.join(OUT, "blext-panel.png"))
+        rec("panel reports the batch was added", "تمت إضافة 2" in status, status[:220])
+        rec("panel names the episode the site blocked", "3:" in status, status[:220])
+
+        w = rpc("aria2.tellWaiting", [0, 100]).get("result") or []
+        names = []
+        for it in w:
+            try:
+                names.append(rpc("aria2.getOption", [it["gid"]]).get("result", {}).get("out", ""))
+            except Exception:
+                pass
+        names = [n for n in names if n]
+        rec("two episodes queued in ESM", len([n for n in names if "Blkom.com" in n]) >= 2, str(names)[:220])
+        rec("720p link chosen for episode 1", any("Ep1 [720p]" in n for n in names), str(names)[:220])
+        rec("480p link chosen for episode 2", any("Ep2 [480p]" in n for n in names), str(names)[:220])
+
+    ctx.close()
+
+srv.shutdown()
+ok = all(r[1] for r in res)
+print("\n%d/%d passed" % (sum(1 for r in res if r[1]), len(res)), flush=True)
+sys.exit(0 if ok else 1)

@@ -48,6 +48,8 @@ jobs:
           python -m pip install --quiet playwright 2>&1 | Tee-Object -FilePath out\pip.log
           python tests/ui.py 2>&1 | Tee-Object -FilePath out\ui.log
           "ui exit: $LASTEXITCODE" | Tee-Object -FilePath out\ui-exit.txt -Append
+          python tests/blext.py 2>&1 | Tee-Object -FilePath out\blext.log
+          "blext exit: $LASTEXITCODE" | Tee-Object -FilePath out\blext-exit.txt -Append
           $LASTEXITCODE | Out-File out\exit.txt
       - name: Uninstall
         if: always()

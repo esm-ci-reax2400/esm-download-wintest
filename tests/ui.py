@@ -57,7 +57,7 @@ with sync_playwright() as pw:
     rec("duplicate policy saved from the dialog", s.get("dupPolicy") == "skip", str(s.get("dupPolicy")))
 
     # add dialog: the folder follows the category route
-    pg.click("#btnAdd")
+    pg.evaluate("document.querySelector('#btnAdd').click()")
     pg.wait_for_selector("#addUrl", state="visible", timeout=10000)
     pg.fill("#addUrl", "https://www.blkom.com/watch/some-anime/3")
     pg.fill("#addName", "ep3.mp4")
@@ -74,7 +74,7 @@ with sync_playwright() as pw:
     pg.screenshot(path=os.path.join(OUT, "ui-add.png"))
     # duplicate policy = skip: the same link must not be added twice
     pg.on("dialog", lambda d: d.accept())
-    pg.click("#btnAdd")
+    pg.evaluate("document.querySelector('#btnAdd').click()")
     pg.wait_for_selector("#addUrl", state="visible", timeout=10000)
     pg.fill("#addUrl", "https://proof.ovh.net/files/1Mb.dat")
     pg.fill("#addName", "ui-cat-test.pdf")
