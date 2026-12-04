@@ -163,7 +163,9 @@ with sync_playwright() as pw:
     # a site's own error text must never become markup in the quality list
     pgq = br.new_page(viewport={"width": 1440, "height": 900})
     pgq.goto(H, wait_until="load")
-    pgq.wait_for_selector("#addUrl", timeout=20000)
+    pgq.wait_for_selector("#btnAdd", timeout=20000)
+    pgq.evaluate("document.querySelector('#btnAdd').click()")   # the field lives in the Add dialog
+    pgq.wait_for_selector("#addUrl", state="visible", timeout=15000)
     pgq.evaluate("""() => {
       const of = window.fetch;
       window.fetch = (u, o) => {
