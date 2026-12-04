@@ -1,0 +1,54 @@
+import json, os, sys, time, urllib.request, hashlib, subprocess
+D = os.environ["ESM_DIR"]
+sec = open(os.path.join(D, "scripts", "secret.txt")).read().strip()
+H = "http://127.0.0.1:6801"
+res = []
+def rec(name, ok, note=""):
+    res.append((name, ok)); print(("PASS " if ok else "FAIL ") + name + (" - " + note if note else ""), flush=True)
+def call(m, u, b=None, t=30):
+    r = urllib.request.Request(H + u, data=json.dumps(b).encode() if b is not None else None, method=m,
+                               headers={"X-ESM-Token": sec, "Content-Type": "application/json"})
+    try:
+        return json.loads(urllib.request.urlopen(r, timeout=t).read().decode() or "{}")
+    except Exception as e:
+        return {"_err": str(e)[:200]}
+def rpc(m, p):
+    b = json.dumps({"jsonrpc": "2.0", "id": "x", "method": m, "params": ["token:" + sec] + p}).encode()
+    return json.loads(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:6800/jsonrpc", data=b), timeout=30).read())
+v = call("GET", "/app/version"); rec("helper version", v.get("version") == "1.0.0", str(v.get("version")))
+a = call("GET", "/appurl"); rec("appurl windows paths", "\\" in str(a.get("install")), str(a.get("install")))
+y = call("GET", "/ytdlp/status"); rec("yt-dlp status", "yt-dlp" in json.dumps(y), json.dumps(y)[:120])
+dl = os.path.join(os.environ.get("RUNNER_TEMP", "C:\\Temp"), "esm dl test"); os.makedirs(dl, exist_ok=True)
+# aria2 real download in a path with a space
+g = rpc("aria2.addUri", [["https://proof.ovh.net/files/1Mb.dat"], {"dir": dl}])["result"]
+for _ in range(30):
+    time.sleep(1)
+    s = rpc("aria2.tellStatus", [g, ["status", "completedLength", "files"]])["result"]
+    if s["status"] in ("complete", "error"): break
+f = os.path.join(dl, "1Mb.dat")
+rec("aria2 download 1 MB to path with space", s["status"] == "complete" and os.path.exists(f) and os.path.getsize(f) == 1048576, s["status"])
+# video download through yt-dlp.exe (PeerTube, public)
+j = call("POST", "/download", {"url": "https://video.blender.org/w/4f9qYWd4X5gE1Ffr2knZGL", "format": "bv*[height<=360]+ba/b[height<=360]/w", "dir": dl, "start": "now"})
+job = j.get("job"); rec("video job accepted", bool(job), str(j)[:150])
+last = {}
+for _ in range(150):
+    time.sleep(2)
+    jobs = call("GET", "/download/jobs").get("jobs", [])
+    last = next((x for x in jobs if x["job"] == job), {})
+    if last.get("status") in ("finished", "error", "cancelled"): break
+p = last.get("path") or ""
+rec("yt-dlp.exe video download finished", last.get("status") == "finished" and os.path.exists(p) and os.path.getsize(p) > 100000, "%s %s %s" % (last.get("status"), p, last.get("size")))
+# progress window opens (browser app window)
+w = call("POST", "/win/open", {"mode": "progress", "src": "aria", "id": g, "minimized": False}); rec("open progress window call", bool(w.get("ok", True)) and "_err" not in w, str(w)[:120])
+time.sleep(3)
+# open folder via explorer
+o = call("POST", "/file/open", {"path": f, "how": "folder"}); rec("open folder call", "_err" not in o, str(o)[:120])
+# refuses executables
+o2 = call("POST", "/file/open", {"path": os.path.join(D, "ESM-Download.exe"), "how": "open"}); rec("open refuses exe", ("ok" in o2 and not o2.get("ok")) or "error" in o2 or "_err" in o2, str(o2)[:120])
+# queues api
+q = call("GET", "/queues"); rec("queues api", "_err" not in q, str(q)[:100])
+# pause / remove through windows process kill
+pr = subprocess.run(["tasklist"], capture_output=True, text=True).stdout
+rec("aria2c.exe running", "aria2c.exe" in pr)
+print("SUMMARY", sum(1 for _, ok in res if ok), "passed of", len(res))
+sys.exit(0 if all(ok for _, ok in res) else 1)
