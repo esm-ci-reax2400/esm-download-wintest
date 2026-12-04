@@ -18,7 +18,7 @@ def post(path, body, t=90):
     return json.loads(urllib.request.urlopen(r, timeout=t).read().decode() or "{}")
 
 PC = "https://www.peppercarrot.com/en/webcomics/index.html"
-a = get("/manga/analyze?url=" + urllib.request.quote(PC, safe=""))
+a = post("/manga/analyze", {"url": PC})
 ch = a.get("chapters") or []
 rec("chapter detection on Pepper&Carrot", len(ch) > 0, "%d chapters, title=%s %s" % (len(ch), a.get("title"), a.get("error", "")))
 if ch:
@@ -32,7 +32,7 @@ if ch:
     out = st.get("out") or ""
     ok = st.get("status") == "done" and os.path.isdir(out) and any(f.endswith(".pdf") and os.path.getsize(os.path.join(out, f)) > 1000 for f in os.listdir(out))
     rec("one chapter became a real PDF", ok, "%s %s %s" % (st.get("status"), st.get("error", ""), out))
-b = get("/manga/analyze?url=" + urllib.request.quote("https://mangalik.net/manga/land-of-the-truth-far-awakened/", safe=""))
+b = post("/manga/analyze", {"url": "https://mangalik.net/manga/land-of-the-truth-far-awakened/"})
 msg = (b.get("error") or "").lower()
 rec("a challenge page is reported as a human check", ("human check" in msg) or ("browser session" in msg) or ("cloudflare" in msg) or bool(b.get("chapters")),
     (b.get("error") or "chapters: %d" % len(b.get("chapters") or []))[:200])

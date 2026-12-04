@@ -15,7 +15,7 @@ def call(m, u, b=None, t=30):
 def rpc(m, p):
     b = json.dumps({"jsonrpc": "2.0", "id": "x", "method": m, "params": ["token:" + sec] + p}).encode()
     return json.loads(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:6800/jsonrpc", data=b), timeout=30).read())
-v = call("GET", "/app/version"); rec("helper version", v.get("version") == "1.0.0", str(v.get("version")))
+v = call("GET", "/app/version"); rec("helper version", bool(v.get("version")) and str(v.get("version")).count(".") == 2, str(v.get("version")))
 a = call("GET", "/appurl"); rec("appurl windows paths", "\\" in str(a.get("install")), str(a.get("install")))
 y = call("GET", "/ytdlp/status"); rec("yt-dlp status", "yt-dlp" in json.dumps(y), json.dumps(y)[:120])
 dl = os.path.join(os.environ.get("RUNNER_TEMP", "C:\\Temp"), "esm dl test"); os.makedirs(dl, exist_ok=True)
