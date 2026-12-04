@@ -73,7 +73,8 @@ with sync_playwright() as pw:
     rec("add dialog routes a PDF to Documents", d2.lower().endswith("documents"), d2)
     pg.screenshot(path=os.path.join(OUT, "ui-add.png"))
     # duplicate policy = skip: the same link must not be added twice
-    pg.on("dialog", lambda d: d.accept())
+    DLG=[]
+    pg.on("dialog", lambda d: (DLG.append(d.message[:120]), d.accept()))
     pg.evaluate("document.querySelector('#btnAdd').click()")
     pg.wait_for_selector("#addUrl", state="visible", timeout=10000)
     pg.fill("#addUrl", "https://proof.ovh.net/files/1Mb.dat")
@@ -84,7 +85,8 @@ with sync_playwright() as pw:
     act = rpc("aria2.tellActive", [["gid", "files"]])["result"]
     cnt = sum(1 for d in wait + act if any(u.get("uri") == "https://proof.ovh.net/files/1Mb.dat"
               for f in d.get("files", []) for u in f.get("uris", [])))
-    rec("duplicate with skip policy was not added again", cnt == 1, "copies in the list: %d" % cnt)
+    dq = call("GET", "/dup?url=https%3A%2F%2Fproof.ovh.net%2Ffiles%2F1Mb.dat")
+    rec("duplicate with skip policy was not added again", cnt == 1, "copies in the list: %d; dialogs: %s; /dup: %s" % (cnt, DLG, str(dq)[:200]))
 
     # category sorting in the sidebar
     pg.goto(H, wait_until="load"); pg.wait_for_selector("#btnSettings", timeout=20000); time.sleep(4)

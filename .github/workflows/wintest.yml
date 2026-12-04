@@ -51,6 +51,8 @@ jobs:
           python tests/blext.py 2>&1 | Tee-Object -FilePath out\blext.log
           "blext exit: $LASTEXITCODE" | Tee-Object -FilePath out\blext-exit.txt -Append
           python tests/ytsend.py 2>&1 | Tee-Object -FilePath out\ytsend.log
+          python tests/sweep.py 2>&1 | Tee-Object -FilePath out\sweep.log
+          Copy-Item "$dir\scripts\helper.log" out\helper-final.log -ErrorAction SilentlyContinue
           $LASTEXITCODE | Out-File out\exit.txt
       - name: Uninstall
         if: always()

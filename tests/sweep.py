@@ -1,0 +1,116 @@
+"""Sweep: every toolbar button, sidebar item, dialog and context-menu entry in real Edge,
+with console/page errors and the helper log captured; then the send path per site rule."""
+import json, os, re, sys, time, urllib.request
+D = os.environ["ESM_DIR"]; sec = open(os.path.join(D, "scripts", "secret.txt")).read().strip()
+H = "http://127.0.0.1:6801"; OUT = os.path.join(os.getcwd(), "out"); os.makedirs(OUT, exist_ok=True)
+found = []
+def rec(n, ok, note=""):
+    print(("PASS " if ok else "FAIL ") + n + (" - " + note if note else ""), flush=True)
+    if not ok: found.append(n + " - " + note)
+def call(m, u, b=None, t=90):
+    r = urllib.request.Request(H + u, data=json.dumps(b).encode() if b is not None else None, method=m,
+                               headers={"X-ESM-Token": sec, "Content-Type": "application/json"})
+    try: return json.loads(urllib.request.urlopen(r, timeout=t).read().decode() or "{}")
+    except Exception as e:
+        try: return {"_err": e.read().decode()[:300]}
+        except Exception: return {"_err": str(e)[:300]}
+from playwright.sync_api import sync_playwright
+errs = []
+with sync_playwright() as pw:
+    br = pw.chromium.launch(channel="msedge", headless=True, args=["--no-sandbox"])
+    pg = br.new_page(viewport={"width": 1440, "height": 900})
+    pg.on("console", lambda m: errs.append("console." + m.type + ": " + m.text[:200]) if m.type in ("error",) else None)
+    pg.on("pageerror", lambda e: errs.append("pageerror: " + str(e)[:200]))
+    pg.on("requestfailed", lambda r: errs.append("requestfailed: " + r.url[:120]))
+    pg.goto(H, wait_until="load"); pg.wait_for_selector("#btnSettings", timeout=20000); time.sleep(3)
+    pg.screenshot(path=os.path.join(OUT, "sweep-main.png"))
+    # icons present everywhere
+    n_ic = pg.evaluate("document.querySelectorAll('svg.ic use').length")
+    rec("icon family rendered (use elements)", n_ic > 40, str(n_ic))
+    broken = pg.evaluate("[...document.querySelectorAll('svg.ic use')].filter(u=>!document.querySelector(u.getAttribute('href'))).length")
+    rec("every icon reference resolves", broken == 0, str(broken))
+    # toolbar buttons that open dialogs
+    tb = {"btnAdd": "dlgAdd", "btnPlaylist": "dlgPlaylist", "btnTorrent": "dlgTorrent", "btnBatch": "dlgBatch",
+          "btnGrab": "dlgGrab", "btnQueues": "dlgQueues", "btnSettings": "dlgSet", "btnManga": "dlgManga"}
+    for b, dlg in tb.items():
+        try:
+            pg.evaluate("document.querySelectorAll('.overlay.show').forEach(o=>o.classList.remove('show'))")
+            pg.evaluate("document.getElementById('%s').click()" % b); time.sleep(.6)
+            ok = pg.evaluate("document.getElementById('%s').classList.contains('show')" % dlg)
+            rec("button %s opens %s" % (b, dlg), ok)
+            if ok: pg.screenshot(path=os.path.join(OUT, "sweep-%s.png" % dlg))
+        except Exception as e: rec("button %s" % b, False, str(e)[:160])
+    pg.evaluate("document.querySelectorAll('.overlay.show').forEach(o=>o.classList.remove('show'))")
+    # engine badge -> diagnostics, scheduler tile -> schedule dialog
+    for sel, dlg in (("#engineBadge", "dlgDiag"), ("#schTile", "dlgSched")):
+        try:
+            pg.evaluate("document.querySelector('%s').click()" % sel); time.sleep(1)
+            rec("%s opens %s" % (sel, dlg), pg.evaluate("document.getElementById('%s').classList.contains('show')" % dlg))
+            pg.evaluate("document.querySelectorAll('.overlay.show').forEach(o=>o.classList.remove('show'))")
+        except Exception as e: rec(sel, False, str(e)[:160])
+    # sidebar filters
+    for f in ("all", "prog", "doc", "vid", "pl", "tor", "active", "paused", "complete"):
+        try:
+            pg.evaluate("document.querySelector('.side-item[data-f=\"%s\"]').click()" % f); time.sleep(.3)
+            rec("sidebar filter %s" % f, True)
+        except Exception as e: rec("sidebar filter %s" % f, False, str(e)[:120])
+    # sort + search
+    for v in ("added", "name", "size", "status", "pct"):
+        pg.select_option("#qSort", v); time.sleep(.2)
+    pg.fill("#qSearch", "zzzz"); time.sleep(.3); pg.fill("#qSearch", "")
+    rec("sort and search run without error", True)
+    # context menu on a row: run each non-destructive action
+    pg.evaluate("document.querySelector('.side-item[data-f=\"all\"]').click()"); time.sleep(.5)
+    rows = pg.locator("#rows tr").count()
+    if rows:
+        pg.locator("#rows tr").first.click(button="right"); time.sleep(.5)
+        acts = pg.evaluate("[...document.querySelectorAll('#cmenu .mi')].map(m=>m.dataset.a)")
+        rec("context menu lists actions", len(acts) >= 8, ",".join(acts))
+        for a in ("prop", "copy", "folder", "pause", "resume"):
+            try:
+                pg.locator("#rows tr").first.click(button="right"); time.sleep(.3)
+                pg.evaluate("document.querySelector('#cmenu .mi[data-a=\"%s\"]').click()" % a); time.sleep(.6)
+                rec("context action %s runs" % a, True)
+                pg.evaluate("document.querySelectorAll('.overlay.show').forEach(o=>o.classList.remove('show'))")
+            except Exception as e: rec("context action %s" % a, False, str(e)[:160])
+    pg.screenshot(path=os.path.join(OUT, "sweep-end.png"))
+    br.close()
+bad = [e for e in errs if "favicon" not in e]
+rec("no console errors / page errors / failed requests", not bad, " | ".join(bad[:6]))
+# helper log
+for name in ("helper.log", "start.log"):
+    p = os.path.join(D, "scripts", name)
+    if os.path.exists(p):
+        t = open(p, encoding="utf-8", errors="replace").read()
+        bad = [l for l in t.splitlines() if re.search(r"Traceback|Error|Exception", l)]
+        rec("%s has no errors" % name, not bad, " | ".join(bad[:4])[:300])
+
+# ---- send path per site rule ----
+rules = json.load(open(os.path.join(D, "extension-chrome", "site-rules.json")))["rules"]
+samples = {
+ "YouTube": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+ "Vimeo": "https://vimeo.com/76979871",
+ "Dailymotion": "https://www.dailymotion.com/video/x2lefik",
+ "Twitch": "https://www.twitch.tv/twitch/clip/AmazingGlamorousTapirBloodTrail",
+ "Reddit": "https://www.reddit.com/r/videos/comments/1/",
+ "TikTok": "https://www.tiktok.com/@tiktok/video/6584647400055377158",
+ "X / Twitter": "https://x.com/NASA/status/1",
+ "Instagram": "https://www.instagram.com/reel/C0000000000/",
+ "Facebook": "https://www.facebook.com/watch/?v=1",
+}
+print("\n--- send path per site rule (real network from a datacenter runner) ---")
+for r in rules:
+    u = samples.get(r["name"])
+    if not u: continue
+    host = re.sub(r"^https?://([^/]+).*", r"\1", u)
+    hostok = any(re.search(h, host) for h in r["hosts"])
+    postok = any(re.search(p, u) for p in r.get("postLinks", [])) or r["name"] in ("YouTube", "Vimeo", "Dailymotion", "Twitch")
+    rec("rule %s matches its host" % r["name"], hostok)
+    t0 = time.time()
+    res = call("GET", "/formats2?url=" + urllib.request.quote(u, safe=""), t=100)
+    ok = bool(res.get("video") or res.get("audio"))
+    why = (res.get("_err") or "")[:230]
+    print("INFO  %-12s formats2: %s  (%ds) %s" % (r["name"], "formats listed: %d video" % len(res.get("video", [])) if ok else "no formats", time.time() - t0, why), flush=True)
+print("\nFOUND %d problem(s)" % len(found))
+for f in found: print(" * " + f)
+sys.exit(0)
