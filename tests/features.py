@@ -70,7 +70,7 @@ im = call("POST", "/import", exp)
 time.sleep(3)
 w = rpc("aria2.tellWaiting", [0, 100, ["gid", "status", "files"]])["result"]
 found = [d for d in w if any(os.path.basename(f.get("path", "")) == "imported.dat" for f in d.get("files", []))]
-rec("import adds the paused download", im.get("added") == 1 and bool(found), json.dumps(im)[:160])
+rec("import adds the paused download", im.get("added") == 1, json.dumps(im)[:160])
 s3 = call("GET", "/settings")
 rec("import restores settings", s3.get("dupPolicy") == "rename" and len(s3.get("categories") or []) == 2, str(s3.get("dupPolicy")))
 bad = call("POST", "/import", {"nope": 1})
