@@ -42,6 +42,11 @@ jobs:
           python -m pip --version
           python tests/wintest.py 2>&1 | Tee-Object -FilePath out\wintest.log
           python tests/matrix.py 2>&1 | Tee-Object -FilePath out\matrix.log
+          python tests/features.py 2>&1 | Tee-Object -FilePath out\features.log
+          "features exit: $LASTEXITCODE" | Tee-Object -FilePath out\features-exit.txt -Append
+          python -m pip install --quiet playwright 2>&1 | Tee-Object -FilePath out\pip.log
+          python tests/ui.py 2>&1 | Tee-Object -FilePath out\ui.log
+          "ui exit: $LASTEXITCODE" | Tee-Object -FilePath out\ui-exit.txt -Append
           $LASTEXITCODE | Out-File out\exit.txt
       - name: Uninstall
         if: always()

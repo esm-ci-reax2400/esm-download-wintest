@@ -1,0 +1,100 @@
+import json, os, sys, time, urllib.request
+D = os.environ["ESM_DIR"]
+sec = open(os.path.join(D, "scripts", "secret.txt")).read().strip()
+H = "http://127.0.0.1:6801"
+res = []
+def rec(name, ok, note=""):
+    res.append((name, ok)); print(("PASS " if ok else "FAIL ") + name + (" - " + note if note else ""), flush=True)
+def call(m, u, b=None, tok=True, t=40):
+    h = {"Content-Type": "application/json"}
+    if tok: h["X-ESM-Token"] = sec
+    r = urllib.request.Request(H + u, data=json.dumps(b).encode() if b is not None else None, method=m, headers=h)
+    try:
+        return json.loads(urllib.request.urlopen(r, timeout=t).read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        return {"_status": e.code, "_body": e.read().decode()[:200]}
+    except Exception as e:
+        return {"_err": str(e)[:200]}
+def rpc(m, p):
+    b = json.dumps({"jsonrpc": "2.0", "id": "x", "method": m, "params": ["token:" + sec] + p}).encode()
+    return json.loads(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:6800/jsonrpc", data=b), timeout=40).read())
+T = os.path.join(os.environ.get("RUNNER_TEMP", "C:\\Temp"), "esm feat"); os.makedirs(T, exist_ok=True)
+
+# 1. settings carry categories + duplicate policy
+s = call("GET", "/settings")
+cats = s.get("categories") or []
+rec("settings returns 5 default categories", len(cats) == 5 and cats[0].get("name") == "Programs", str(cats)[:160])
+rec("settings default duplicate policy is ask", s.get("dupPolicy") == "ask", str(s.get("dupPolicy")))
+
+# 2. save a custom category (site rule + own folder)
+custom = [{"name": "Anime", "exts": "mp4,mkv", "sites": "blkom.com", "dir": T},
+          {"name": "Documents", "exts": "pdf,docx", "sites": "", "dir": ""}]
+sv = call("POST", "/settings", {"dupPolicy": "skip", "categories": custom})
+s2 = call("GET", "/settings")
+rec("save custom categories", [c["name"] for c in (s2.get("categories") or [])] == ["Anime", "Documents"], str(s2.get("categories"))[:160])
+rec("duplicate policy saved", s2.get("dupPolicy") == "skip", str(s2.get("dupPolicy")))
+
+# 3. routing: site rule wins over extension, extension rule, fallback
+r1 = call("GET", "/route?url=https://www.blkom.com/watch/x/1&name=ep1.mp4&base=" + urllib.parse.quote(T))
+rec("route: site rule -> Anime", r1.get("category") == "Anime" and r1.get("dir") == T, json.dumps(r1)[:160])
+r2 = call("GET", "/route?url=https://example.com/a.pdf&name=a.pdf&base=" + urllib.parse.quote(T))
+rec("route: extension rule -> Documents", r2.get("category") == "Documents" and r2.get("dir", "").endswith("Documents"), json.dumps(r2)[:160])
+r3 = call("GET", "/route?url=https://example.com/a.bin&name=a.bin&base=" + urllib.parse.quote(T))
+rec("route: unknown -> Other", r3.get("category") == "Other", json.dumps(r3)[:160])
+
+# 4. duplicate detection + rename
+g = rpc("aria2.addUri", [["https://proof.ovh.net/files/1Mb.dat"], {"dir": T, "pause": "true"}])["result"]
+time.sleep(2)
+d1 = call("GET", "/dup?url=" + urllib.parse.quote("https://proof.ovh.net/files/1Mb.dat"))
+rec("duplicate found for a queued link", bool(d1.get("found")) and d1["found"][0]["id"] == g, json.dumps(d1)[:200])
+d2 = call("GET", "/dup?url=" + urllib.parse.quote("https://proof.ovh.net/files/10Mb.dat"))
+rec("no false duplicate", not d2.get("found"), json.dumps(d2)[:160])
+open(os.path.join(T, "taken.dat"), "wb").write(b"x")
+u1 = call("GET", "/uniquename?dir=" + urllib.parse.quote(T) + "&name=taken.dat")
+rec("unique name -> taken (2).dat", u1.get("name") == "taken (2).dat", str(u1))
+rpc("aria2.remove", [g])
+
+# 5. export needs the token, returns the list
+e0 = call("GET", "/export", tok=False)
+rec("export refused without token", e0.get("_status") == 403, str(e0)[:120])
+e = call("GET", "/export")
+rec("export contains settings and downloads", e.get("esm") == "export" and "settings" in e and "downloads" in e, list(e.keys())[:8].__str__())
+
+# 6. import adds unfinished downloads paused
+exp = {"esm": "export", "version": 1,
+       "settings": {"dupPolicy": "rename", "baseDir": T},
+       "categories": custom,
+       "queues": [], "downloads": [{"src": "aria", "url": "https://proof.ovh.net/files/10Mb.dat",
+                                    "dir": T, "name": "imported.dat", "status": "paused"}]}
+im = call("POST", "/import", exp)
+time.sleep(3)
+w = rpc("aria2.tellWaiting", [0, 100, ["gid", "status", "files"]])["result"]
+found = [d for d in w if any(os.path.basename(f.get("path", "")) == "imported.dat" for f in d.get("files", []))]
+rec("import adds the paused download", im.get("added") == 1 and bool(found), json.dumps(im)[:160])
+s3 = call("GET", "/settings")
+rec("import restores settings", s3.get("dupPolicy") == "rename" and len(s3.get("categories") or []) == 2, str(s3.get("dupPolicy")))
+bad = call("POST", "/import", {"nope": 1})
+rec("import rejects a foreign file", bool(bad.get("error")), str(bad)[:120])
+
+# 7. autostart through the Windows Run key
+a0 = call("GET", "/autostart")
+rec("autostart supported on Windows", a0.get("supported") is True, str(a0)[:120])
+call("POST", "/autostart", {"enabled": True})
+time.sleep(1)
+a1 = call("GET", "/autostart")
+rec("autostart on writes the Run key", a1.get("enabled") is True and "ESM-Download.exe" in (a1.get("command") or ""), str(a1)[:160])
+call("POST", "/autostart", {"enabled": False})
+a2 = call("GET", "/autostart")
+rec("autostart off removes the Run key", a2.get("enabled") is False, str(a2)[:120])
+
+# 8. file associations registered by the installer
+import subprocess
+def assoc(ext):
+    try:
+        return subprocess.run(["cmd", "/c", "assoc", ext], capture_output=True, text=True).stdout.strip()
+    except Exception as e:
+        return str(e)
+rec("installer registers .torrent", "ESM" in assoc(".torrent"), assoc(".torrent"))
+rec("installer registers .magnet", "ESM" in assoc(".magnet") or "URL:Magnet" in subprocess.run(["cmd","/c","ftype"],capture_output=True,text=True).stdout, assoc(".magnet"))
+print("SUMMARY", sum(1 for _, ok in res if ok), "passed of", len(res))
+sys.exit(0 if all(ok for _, ok in res) else 1)
