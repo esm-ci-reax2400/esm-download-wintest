@@ -53,6 +53,7 @@ def free_port():
 
 PORTA, PORTB = free_port(), free_port()
 CDN_SEEN, CDN_HITS = [], []
+SITE_SEEN = []   # (path, Cookie header) the series site received
 
 JPEG = base64.b64decode(
     "/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0a"
@@ -65,6 +66,13 @@ class Site(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
         cookie = self.headers.get("Cookie") or ""
+        SITE_SEEN.append((path, cookie))
+        if path == "/public":
+            links = "".join('<a href="/chapter/%d">Chapter %d</a>' % (i, i) for i in range(1, 3))
+            body = ("<html><head><title>Public</title></head><body>%s</body></html>" % links).encode()
+            self.send_response(200); self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body))); self.end_headers()
+            self.wfile.write(body); return
         if path == "/series":
             if "sid=ok" not in cookie:
                 body = b"<html><head><title>Just a moment...</title></head><body>checking your browser</body></html>"
@@ -195,6 +203,26 @@ else:
     rec("a chapter downloads with the session", False, "no chapters to try")
     rec("the image host never received the session", False, "no chapters to try")
     rec("the images really were fetched from the other origin", False, "no chapters to try")
+
+# --- 9b. each cookie keeps its own path and Secure scope
+SITE_SEEN.clear()
+j2 = post("/session", {"url": SITE + "/series", "cookies": [
+    {"name": "sid", "value": "ok", "path": "/series", "domain": "127.0.0.1", "secure": False, "hostOnly": True},
+    {"name": "sec", "value": "zzz", "path": "/", "domain": "127.0.0.1", "secure": True, "hostOnly": True},
+]})
+tok2 = j2.get("token") or ""
+a2 = post("/manga/analyze", {"url": SITE + "/series", "session": tok2})
+got_series = [c for (pa, c) in SITE_SEEN if pa == "/series"]
+rec("a path-scoped cookie is sent on its own path", any("sid=ok" in c for c in got_series),
+    str(got_series[:2])[:120])
+rec("a Secure cookie is not sent over plain http", all("sec=" not in c for c in got_series),
+    str(got_series[:2])[:120])
+SITE_SEEN.clear()
+post("/manga/analyze", {"url": SITE + "/public", "session": tok2})
+got_public = [c for (pa, c) in SITE_SEEN if pa == "/public"]
+rec("a path-scoped cookie is not sent on another path", all("sid=" not in c for c in got_public),
+    str(got_public[:2])[:120])
+rec("the public page still reads without the session", bool(got_public), "%d requests" % len(got_public))
 
 # --- 10. nothing secret in the helper log
 logp = os.path.join(D, "scripts", "helper.log")

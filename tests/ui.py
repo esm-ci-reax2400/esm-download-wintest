@@ -160,6 +160,21 @@ with sync_playwright() as pw:
     box = pg4.input_value("#btList")
     lines = [x for x in box.split("\n") if x.strip()]
     rec("numbered list builder makes 4 links", len(lines) == 4 and lines[0].endswith("episode-3.zip") and lines[-1].endswith("episode-6.zip"), str(lines)[:160])
+    # a chapter title comes from the page: markup in it must show as text, never run
+    import urllib.parse as _up
+    payload = json.dumps({"url": "https://example.com/series", "title": "Hostile",
+                          "chapters": [{"num": 1, "title": "<img src=x onerror=\"window.__pwn=1\">Chapter one"}]})
+    pgx = br.new_page(viewport={"width": 1440, "height": 900})
+    pgx.goto(H + "/#manga=" + _up.quote(payload), wait_until="load")
+    pgx.wait_for_selector("#mgList", timeout=20000)
+    time.sleep(2)
+    shown = pgx.inner_text("#mgList")
+    pwned = pgx.evaluate("() => !!window.__pwn")
+    imgs = pgx.evaluate("() => document.querySelectorAll('#mgList img').length")
+    rec("markup in a chapter title is shown literally", "<img" in shown and not pwned and imgs == 0,
+        "shown=%r pwned=%s imgs=%d" % (shown[:80], pwned, imgs))
+    pgx.screenshot(path=os.path.join(OUT, "ui-manga-title.png"))
+    pgx.close()
     br.close()
 rpc("aria2.remove", [g])
 print("SUMMARY", sum(1 for _, ok in res if ok), "passed of", len(res))
