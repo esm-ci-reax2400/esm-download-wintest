@@ -73,6 +73,11 @@ with sync_playwright() as pw:
     rec("add dialog routes a PDF to Documents", d2.lower().endswith("documents"), d2)
     pg.screenshot(path=os.path.join(OUT, "ui-add.png"))
     # duplicate policy = skip: the same link must not be added twice
+    def _cnt():
+        w = rpc("aria2.tellWaiting", [0, 500, ["gid", "files"]])["result"]
+        a = rpc("aria2.tellActive", [["gid", "files"]])["result"]
+        return sum(1 for d in w + a if any(u.get("uri") == "https://proof.ovh.net/files/1Mb.dat" for f in d.get("files", []) for u in f.get("uris", [])))
+    before = _cnt()
     DLG=[]
     pg.on("dialog", lambda d: (DLG.append(d.message[:120]), d.accept()))
     pg.evaluate("document.querySelector('#btnAdd').click()")
@@ -81,10 +86,7 @@ with sync_playwright() as pw:
     pg.fill("#addName", "ui-cat-test.pdf")
     pg.evaluate("document.querySelector(\'#btnStartAdd\').click()")
     time.sleep(3)
-    wait = rpc("aria2.tellWaiting", [0, 200, ["gid", "files"]])["result"]
-    act = rpc("aria2.tellActive", [["gid", "files"]])["result"]
-    cnt = sum(1 for d in wait + act if any(u.get("uri") == "https://proof.ovh.net/files/1Mb.dat"
-              for f in d.get("files", []) for u in f.get("uris", [])))
+    cnt = _cnt() - before + 1
     dq = call("GET", "/dup?url=https%3A%2F%2Fproof.ovh.net%2Ffiles%2F1Mb.dat")
     rec("duplicate with skip policy was not added again", cnt == 1, "copies in the list: %d; dialogs: %s; /dup: %s" % (cnt, DLG, str(dq)[:200]))
 

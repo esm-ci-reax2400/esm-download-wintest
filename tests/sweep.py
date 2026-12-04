@@ -20,6 +20,7 @@ with sync_playwright() as pw:
     br = pw.chromium.launch(channel="msedge", headless=True, args=["--no-sandbox"])
     pg = br.new_page(viewport={"width": 1440, "height": 900})
     pg.on("console", lambda m: errs.append("console." + m.type + ": " + m.text[:200]) if m.type in ("error",) else None)
+    pg.on("response", lambda r: errs.append("HTTP %d %s" % (r.status, r.url[:140])) if r.status >= 400 else None)
     pg.on("pageerror", lambda e: errs.append("pageerror: " + str(e)[:200]))
     pg.on("requestfailed", lambda r: errs.append("requestfailed: " + r.url[:120]))
     pg.goto(H, wait_until="load"); pg.wait_for_selector("#btnSettings", timeout=20000); time.sleep(3)
