@@ -154,13 +154,15 @@ with sync_playwright() as pw:
           const host = [...document.documentElement.children].find(e => e.shadowRoot && e.shadowRoot.querySelector('#ver'));
           return host ? host.shadowRoot.querySelector('#ver').textContent : '';
         }""")
-        rec("panel shows the extension version", "1.3.0" in ver, ver[:60])
+        rec("panel shows the extension version", "1.4.0" in ver, ver[:60])
         rec("panel reports the batch was added", "تمت إضافة 2" in status, status[:220])
         rec("panel says whether they are queued or downloading",
             ("قائمة الانتظار" in status) or ("بدأ تحميلها" in status) or ("بتحمل الآن" in status), status[:200])
         rec("panel names the episode the site blocked", "3:" in status, status[:220])
 
-        w = (rpc("aria2.tellWaiting", [0, 100]).get("result") or []) + (rpc("aria2.tellActive", []).get("result") or [])
+        w = ((rpc("aria2.tellWaiting", [0, 100]).get("result") or [])
+             + (rpc("aria2.tellActive", []).get("result") or [])
+             + (rpc("aria2.tellStopped", [0, 200]).get("result") or []))   # finished items still count
         names = []
         for it in w:
             try:

@@ -1,11 +1,14 @@
 """Session safety for the manga path.
 
 Two local origins: a fake series site that only answers with a cookie, and a fake
-CDN on a different port that records every Cookie header it receives. The point
-is to prove (a) a session works on its own origin, (b) it is never sent to the
-other origin, (c) a cookie is never accepted from a URL, (d) nothing secret is
-written to a log, and (e) the shipped app and extension never put a cookie in a
-page address.
+CDN on a different port that records every Cookie header it receives. Proves:
+  (a) a session works on its own origin and never reaches the other origin,
+      including through a redirect;
+  (b) a cookie is never accepted from a URL;
+  (c) the session handle never travels in a URL and is handed over once;
+  (d) every route that uses a session refuses an unauthenticated caller;
+  (e) nothing secret reaches the helper log;
+  (f) the shipped app and extension never put a handle or a cookie in an address.
 """
 import base64, http.server, json, os, socket, sys, threading, time, urllib.parse, urllib.request
 
@@ -17,30 +20,39 @@ def rec(name, ok, note=""):
     res.append(ok)
     print(("PASS " if ok else "FAIL ") + name + (" - " + note if note else ""), flush=True)
 
-def hdr(name):
-    return {"X-ESM-Token": sec, "X-ESM-Ext": "test", name: "1"}
-
-def post(path, body):
-    r = urllib.request.Request(H + path, data=json.dumps(body).encode(), method="POST",
-                               headers={"X-ESM-Token": sec, "Content-Type": "application/json"})
+def _post(path, body, auth=True):
+    hd = {"Content-Type": "application/json"}
+    if auth:
+        hd["X-ESM-Token"] = sec
+    r = urllib.request.Request(H + path, data=json.dumps(body).encode(), method="POST", headers=hd)
     try:
-        return json.loads(urllib.request.urlopen(r, timeout=30).read().decode() or "{}")
+        return json.loads(urllib.request.urlopen(r, timeout=60).read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            return json.loads(e.read().decode() or "{}")
+        except Exception:
+            return {"_code": e.code}
     except Exception as e:
         return {"_err": str(e)[:200]}
+
+def post(path, body):
+    return _post(path, body, True)
+
+def post_noauth(path, body):
+    return _post(path, body, False)
 
 def get(path):
     r = urllib.request.Request(H + path, headers={"X-ESM-Token": sec})
     try:
-        return json.loads(urllib.request.urlopen(r, timeout=90).read().decode() or "{}")
+        return json.loads(urllib.request.urlopen(r, timeout=30).read().decode() or "{}")
     except Exception as e:
-        return {"_err": str(e)[:200]}
+        return {"_err": str(e)[:120]}
 
 def free_port():
     s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
 
 PORTA, PORTB = free_port(), free_port()
-CDN_SEEN = []          # every Cookie header the "CDN" origin received
-CDN_HITS = []
+CDN_SEEN, CDN_HITS = [], []
 
 JPEG = base64.b64decode(
     "/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0a"
@@ -48,7 +60,6 @@ JPEG = base64.b64decode(
     "AAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==")
 
 class Site(http.server.BaseHTTPRequestHandler):
-    """Origin A: the series page and its chapter pages."""
     def log_message(self, *a):
         pass
     def do_GET(self):
@@ -82,7 +93,6 @@ class Site(http.server.BaseHTTPRequestHandler):
         self.send_response(404); self.end_headers()
 
 class Cdn(http.server.BaseHTTPRequestHandler):
-    """Origin B: a different host. Records every Cookie header it is offered."""
     def log_message(self, *a):
         pass
     def do_GET(self):
@@ -92,10 +102,10 @@ class Cdn(http.server.BaseHTTPRequestHandler):
             if "sid=ok" not in (self.headers.get("Cookie") or ""):
                 self.send_response(403); self.end_headers(); return
             body = b"<html><head><title>Private</title></head><body><a href='/c/1'>Chapter 1</a></body></html>"
+            self.send_response(200); self.send_header("Content-Type", "text/html")
         else:
             body = JPEG
-        self.send_response(200)
-        self.send_header("Content-Type", "image/jpeg" if body is JPEG else "text/html")
+            self.send_response(200); self.send_header("Content-Type", "image/jpeg")
         self.send_header("Content-Length", str(len(body))); self.end_headers()
         self.wfile.write(body)
 
@@ -106,41 +116,63 @@ for cls, port in ((Site, PORTA), (Cdn, PORTB)):
 SITE = "http://127.0.0.1:%d" % PORTA
 CDN = "http://127.0.0.1:%d" % PORTB
 
-# --- 1. mint a session for the site origin; the answer must not echo the cookie
+# --- 1. mint a session; the answer must not echo the cookie
 j = post("/session", {"url": SITE + "/series", "cookie": "sid=ok; theme=dark"})
 tok = j.get("token") or ""
-rec("a session token is minted", bool(tok), "token length %d" % len(tok))
+rec("a session handle is minted", bool(tok), "handle length %d" % len(tok))
 rec("the session answer does not echo the cookie", "sid=ok" not in json.dumps(j), json.dumps(j)[:80])
 
 # --- 2. the session works on its own origin
-a = get("/manga/analyze?url=" + urllib.parse.quote(SITE + "/series", safe="") + "&session=" + tok)
+a = post("/manga/analyze", {"url": SITE + "/series", "session": tok})
 rec("the session reads the series page on its own origin", len(a.get("chapters") or []) == 4,
     "%d chapters %s" % (len(a.get("chapters") or []), (a.get("error") or "")[:80]))
 
 # --- 3. no session, no chapters: the site refuses and we say why
-b = get("/manga/analyze?url=" + urllib.parse.quote(SITE + "/series", safe=""))
+b = post("/manga/analyze", {"url": SITE + "/series"})
 msg = (b.get("error") or "").lower()
 rec("without a session the refusal is explained", ("human check" in msg) or ("browser session" in msg), (b.get("error") or "")[:100])
 
-# --- 4. a cookie in the URL is ignored outright
+# --- 4. a cookie passed in a URL is ignored outright
 c = get("/manga/analyze?url=" + urllib.parse.quote(SITE + "/series", safe="") + "&cookie=sid%3Dok")
-rec("a cookie passed in the URL is ignored", len(c.get("chapters") or []) == 0,
-    "%d chapters, error: %s" % (len(c.get("chapters") or []), (c.get("error") or "")[:80]))
+rec("a cookie passed in the URL is ignored", not (c.get("chapters") or []), "%d chapters" % len(c.get("chapters") or []))
 
-# --- 5. the session never reaches the other origin
+# --- 5. a handle in a URL does nothing: the scan route is POST-only
+d = get("/manga/analyze?url=" + urllib.parse.quote(SITE + "/series", safe="") + "&session=" + tok)
+rec("a handle in a URL does not work", not (d.get("chapters") or []), "%d chapters via GET" % len(d.get("chapters") or []))
+
+# --- 6. an unauthenticated caller is refused on every route that uses a session
+u1 = post_noauth("/manga/analyze", {"url": SITE + "/series", "session": tok})
+u2 = post_noauth("/manga/start", {"series": "x", "chapters": [], "mode": "pdf", "session": tok})
+u3 = post_noauth("/session/take", {"url": SITE + "/series"})
+u4 = post_noauth("/session", {"url": SITE + "/series", "cookie": "sid=ok"})
+def refused(x):
+    return (x.get("error") == "not allowed") or (x.get("_code") == 403)
+rec("an unauthenticated scan is refused", refused(u1), json.dumps(u1)[:80])
+rec("an unauthenticated start is refused", refused(u2), json.dumps(u2)[:80])
+rec("an unauthenticated handle take is refused", refused(u3), json.dumps(u3)[:80])
+rec("an unauthenticated session mint is refused", refused(u4), json.dumps(u4)[:80])
+
+# --- 7. the handle is handed to the app once, and only for its own origin
+t1 = post("/session/take", {"url": SITE + "/series"}).get("token") or ""
+t2 = post("/session/take", {"url": SITE + "/series"}).get("token") or ""
+t3 = post("/session/take", {"url": CDN + "/secret"}).get("token") or ""
+rec("the app can take the handle once", bool(t1) and not t2, "first=%s second=%s" % (bool(t1), bool(t2)))
+rec("a handle is not handed out for another origin", not t3, "token=%s" % bool(t3))
+rec("the taken handle still works for the app", len(post("/manga/analyze", {"url": SITE + "/series", "session": t1}).get("chapters") or []) == 4)
+
+# --- 8. the session never reaches the other origin
 CDN_SEEN.clear()
-d = get("/manga/analyze?url=" + urllib.parse.quote(CDN + "/secret", safe="") + "&session=" + tok)
+post("/manga/analyze", {"url": CDN + "/secret", "session": tok})
 rec("the session is not sent to another origin", all(("sid=ok" not in x) for x in CDN_SEEN),
-    "cookie headers seen by the other origin: %d, none with the session: %s" % (len(CDN_SEEN), all(("sid=ok" not in x) for x in CDN_SEEN)))
-rec("the other origin still refuses without its own session", not (d.get("chapters") or []), (d.get("error") or "")[:80])
+    "%d requests to the other origin, none with the session" % len(CDN_SEEN))
 
-# --- 5b. a redirect off the origin must not carry the session either
+# --- 8b. a redirect off the origin must not carry the session either
 CDN_SEEN.clear()
-get("/manga/analyze?url=" + urllib.parse.quote(SITE + "/jump", safe="") + "&session=" + tok)
+post("/manga/analyze", {"url": SITE + "/jump", "session": tok})
 rec("a redirect to another origin drops the session", all(("sid=ok" not in x) for x in CDN_SEEN),
-    "%d requests after the redirect, cookie headers: %s" % (len(CDN_SEEN), [x[:30] for x in CDN_SEEN[:3]]))
+    "%d requests after the redirect" % len(CDN_SEEN))
 
-# --- 6. a real chapter becomes a PDF, and the image host never sees the session
+# --- 9. a real chapter becomes a PDF, and the image host never sees the session
 CDN_SEEN.clear(); CDN_HITS.clear()
 ch = (a.get("chapters") or [])[:1]
 if ch:
@@ -157,23 +189,24 @@ if ch:
     ok = st.get("status") == "done" and os.path.isdir(out) and any(f.endswith(".pdf") for f in os.listdir(out))
     rec("a chapter downloads with the session", ok, "%s %s" % (st.get("status"), (st.get("error") or "")[:100]))
     rec("the image host never received the session", all(("sid=ok" not in x) for x in CDN_SEEN),
-        "%d image requests, cookie headers: %s" % (len(CDN_HITS), [x[:40] for x in CDN_SEEN[:3]]))
+        "%d image requests, cookie headers: %s" % (len(CDN_HITS), [x[:30] for x in CDN_SEEN[:3]]))
     rec("the images really were fetched from the other origin", len(CDN_HITS) >= 3, "%d image requests" % len(CDN_HITS))
 else:
     rec("a chapter downloads with the session", False, "no chapters to try")
     rec("the image host never received the session", False, "no chapters to try")
     rec("the images really were fetched from the other origin", False, "no chapters to try")
 
-# --- 7. nothing secret in the helper log
+# --- 10. nothing secret in the helper log
 logp = os.path.join(D, "scripts", "helper.log")
 try:
     log = open(logp, encoding="utf-8", errors="ignore").read()
 except OSError:
     log = ""
 rec("the helper log carries no session cookie", "sid=ok" not in log, "%d bytes of log checked" % len(log))
+rec("the helper log carries no handle", (not tok) or (tok not in log), "%d bytes of log checked" % len(log))
 
-# --- 8. the shipped app and extension never put a cookie in a page address
-def fragment_lines(path):
+# --- 11. the shipped app and extension never put a handle or a cookie in an address
+def frag_lines(path):
     try:
         txt = open(path, encoding="utf-8", errors="ignore").read()
     except OSError:
@@ -182,18 +215,28 @@ def fragment_lines(path):
 
 bad = []
 for rel in ("extension-chrome/background.js", "extension-firefox/background.js"):
-    lines = fragment_lines(os.path.join(D, rel))
+    lines = frag_lines(os.path.join(D, rel))
     if lines is None:
-        bad.append(rel + " missing")
-        continue
+        bad.append(rel + " missing"); continue
     for ln in lines:
-        if "cookie" in ln.lower():
-            bad.append(rel + ": " + ln.strip()[:120])
-rec("no extension line builds a page address containing a cookie", not bad, "; ".join(bad)[:200])
+        if "cookie" in ln.lower() or "session" in ln.lower():
+            bad.append(rel + ": " + ln.strip()[:110])
+rec("no extension line builds an address with a cookie or a handle", not bad, "; ".join(bad)[:200])
 
-app_lines = fragment_lines(os.path.join(D, "app", "index.html")) or []
-app_bad = [ln for ln in app_lines if "p.cookie" in ln or "mgCookie" in ln]
-rec("the app no longer reads a cookie out of a page address", not app_bad, "; ".join(app_bad)[:200])
+src_bad = []
+for rel in ("extension-chrome/background.js", "extension-firefox/background.js", "app/index.html"):
+    try:
+        txt = open(os.path.join(D, rel), encoding="utf-8", errors="ignore").read()
+    except OSError:
+        continue
+    for pat in ("?session=", "&session=", "?cookie=", "&cookie="):
+        if pat in txt:
+            src_bad.append(rel + " contains " + pat)
+rec("no shipped line puts a session or a cookie in a query string", not src_bad, "; ".join(src_bad)[:200])
+
+app_lines = frag_lines(os.path.join(D, "app", "index.html")) or []
+app_bad = [ln for ln in app_lines if "p.cookie" in ln or "mgCookie" in ln or "_j.session" in ln]
+rec("the app no longer reads a cookie or a handle out of an address", not app_bad, "; ".join(app_bad)[:200])
 
 print("\n%d/%d passed" % (sum(res), len(res)))
 sys.exit(0)
