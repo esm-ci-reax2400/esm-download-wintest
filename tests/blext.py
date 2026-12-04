@@ -48,9 +48,16 @@ def ep_page(links):
             "<body><h1>%s</h1>%s</body></html>" % (SLUG, a))
 
 
+# episode 1 hides its links behind a "تحميل" tab that injects them on click,
+# which is how the real site behaves on some pages
+EP_HIDDEN = """<!doctype html><html dir="rtl"><head><meta charset="utf-8"><title>watch</title></head>
+<body><h1>%s</h1><div class="tabs"><button id="dl">تحميل</button></div><div id="box"></div>
+<script>document.getElementById('dl').onclick=()=>{setTimeout(()=>{document.getElementById('box').innerHTML=
+'<a href="https://bkvideo.site/video/aaa111/download?s=tok1">720p</a><a href="https://bkvideo.site/video/aaa111/download?s=tok2">360p</a>';},900);};</script>
+</body></html>""" % SLUG
+
 EP = {
-    "/watch/%s/1" % SLUG: ep_page([("https://bkvideo.site/video/aaa111/download?s=tok1", "720p"),
-                                   ("https://bkvideo.site/video/aaa111/download?s=tok2", "360p")]),
+    "/watch/%s/1" % SLUG: EP_HIDDEN,
     "/watch/%s/2" % SLUG: ep_page([("https://bkvideo.site/video/bbb222/download?s=tok3", "480p")]),
     # a Cloudflare interstitial instead of the page
     "/watch/%s/3" % SLUG: "<!doctype html><html><head><title>Just a moment...</title></head>"
