@@ -154,7 +154,7 @@ with sync_playwright() as pw:
           const host = [...document.documentElement.children].find(e => e.shadowRoot && e.shadowRoot.querySelector('#ver'));
           return host ? host.shadowRoot.querySelector('#ver').textContent : '';
         }""")
-        rec("panel shows the extension version", "1.2.0" in ver, ver[:60])
+        rec("panel shows the extension version", "1.3.0" in ver, ver[:60])
         rec("panel reports the batch was added", "تمت إضافة 2" in status, status[:220])
         rec("panel says whether they are queued or downloading",
             ("قائمة الانتظار" in status) or ("بدأ تحميلها" in status) or ("بتحمل الآن" in status), status[:200])

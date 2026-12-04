@@ -54,6 +54,7 @@ jobs:
           python tests/sweep.py 2>&1 | Tee-Object -FilePath out\sweep.log
           python tests/blkomlive.py 2>&1 | Tee-Object -FilePath out\blkomlive.log
           python tests/manga.py 2>&1 | Tee-Object -FilePath out\manga.log
+          python tests/manga_sec.py 2>&1 | Tee-Object -FilePath out\manga_sec.log
           Copy-Item "$dir\scripts\helper.log" out\helper-final.log -ErrorAction SilentlyContinue
           $LASTEXITCODE | Out-File out\exit.txt
       - name: Uninstall
