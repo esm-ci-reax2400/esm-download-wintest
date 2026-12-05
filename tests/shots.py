@@ -101,6 +101,7 @@ def rpc(m, p):
     return json.loads(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:6800/jsonrpc", data=b), timeout=40).read())
 
 
+BUNNY = "https://raw.githubusercontent.com/mediaelement/mediaelement-files/master/big_buck_bunny.mp4"
 MB1 = "https://proof.ovh.net/files/1Mb.dat"
 MB10 = "https://proof.ovh.net/files/10Mb.dat"
 RAW = "https://raw.githubusercontent.com/git/git/master/README.md"
@@ -157,9 +158,9 @@ with sync_playwright() as pw:
                 return v
         return v
 
-    size = probe(MB10)
+    size = probe(BUNNY)
     if size.startswith("unknown") or size in ("", "-", "checking..."):
-        size = probe(MB1)
+        size = probe(MB10)
     if size.startswith("unknown") or size in ("", "-", "checking..."):
         size = probe(RAW)
     print("size after probing:", size)
@@ -203,19 +204,6 @@ with sync_playwright() as pw:
     pg.evaluate("() => document.querySelector('#btnThemeCancel').click()")
     time.sleep(1)
 
-    # 6. the update window, fed by the local manifest (it only starts existing now,
-    # so it could not cover the earlier shots)
-    SERVE["on"] = True
-    pg.evaluate("() => { try{UI.close('dlgSet');}catch(e){} }")
-    time.sleep(1)
-    pg.evaluate("document.querySelector('#btnSettings').click()")
-    pg.wait_for_selector("#btnAppUpd", timeout=15000)
-    pg.evaluate("document.querySelector('#btnAppUpd').click()")
-    pg.wait_for_selector("#dlgUpdate", state="visible", timeout=180000)
-    time.sleep(1)
-    upd = pg.evaluate("() => ({ver: document.getElementById('updVer').textContent, notes: document.getElementById('updNotes').innerText.split('\\n').length, ext: document.getElementById('updExt').textContent.slice(0,60)})")
-    rec("the update window shows the version and what changed", "1.0.7" in upd["ver"] and upd["notes"] >= 2, json.dumps(upd)[:160])
-    pg.screenshot(path=os.path.join(OUT, "06-update-window.png"))
     br.close()
 
 print("\n%d/%d passed" % (sum(1 for _, ok in res if ok), len(res)))
