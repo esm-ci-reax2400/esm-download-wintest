@@ -147,7 +147,7 @@ with sync_playwright() as pw:
     time.sleep(1)
     series = pg.evaluate("() => Array.from(document.querySelectorAll('#seriesList .series')).map(e => e.innerText.trim())")
     rec("a series folder is listed with its episode count", any("Example Show" in s for s in series), str(series)[:140])
-    pg.evaluate("() => { const s=document.querySelector('#seriesList .series'); if(s) s.click(); }")
+    pg.evaluate("() => { const s=Array.from(document.querySelectorAll('#seriesList .series')).find(e => e.innerText.indexOf('Example Show') >= 0); if(s) s.click(); }")
     time.sleep(2)
     eps = pg.evaluate("() => Array.from(document.querySelectorAll('#rows tr')).map(t => t.innerText.split('\\n')[0])")
     rec("the series view shows its episodes", len(eps) >= 2 and all("Example Show" in e for e in eps), str(eps)[:160])
