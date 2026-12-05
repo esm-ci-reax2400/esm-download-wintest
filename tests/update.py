@@ -19,6 +19,7 @@ with open(GOOD, "wb") as f:
     f.write(b"ESM" + os.urandom(4096))
 GOOD_SHA = hashlib.sha256(open(GOOD, "rb").read()).hexdigest()
 STATE = {"sha": GOOD_SHA}
+COUNT = {"payload": 0}
 
 
 class H(BaseHTTPRequestHandler):
@@ -35,6 +36,7 @@ class H(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
         if self.path.startswith("/payload.bin"):
+            COUNT["payload"] += 1
             data = open(GOOD, "rb").read()
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
@@ -88,6 +90,16 @@ st = run_check()
 ok = st["state"] == "ready" and os.path.exists(st.get("file", "")) and st.get("notes")
 rec("a verified update waits for approval instead of installing",
     bool(ok), "%s | %s | %s" % (st["state"], os.path.basename(st.get("file", "")), st.get("notes")))
+
+# 3b. asking again must not throw away the verified file and download it a second time
+n_before = COUNT["payload"]
+st2 = st
+for _ in range(4):
+    st2 = run_check()
+    time.sleep(0.2)
+rec("polling a ready update keeps the file instead of downloading it again",
+    st2["state"] == "ready" and st2.get("file") == st.get("file") and COUNT["payload"] == n_before,
+    "%s | payload fetches %d -> %d" % (st2["state"], n_before, COUNT["payload"]))
 
 # 4. the notes survive as data, so markup in them can only be text
 rec("the manifest notes are plain strings", all(isinstance(x, str) for x in st.get("notes") or []), str(st.get("notes"))[:80])

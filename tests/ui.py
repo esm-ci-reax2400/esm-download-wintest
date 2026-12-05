@@ -331,7 +331,10 @@ with sync_playwright() as pw:
     rec("a theme previews live and is not saved until applied",
         light["cls"] and light["saved"] == before, json.dumps(light))
     ratios = pgt.evaluate("""() => {
-      const rgb = s => (s.match(/\\d+/g) || [0,0,0]).map(Number);
+      const rgb = s => { s = (s||'').trim();
+        if (s.startsWith('#')) { const h = s.slice(1); return [0,2,4].map(i => parseInt(h.substr(i,2),16)); }
+        const m = (s.match(/[\\d.]+/g) || []).map(Number);
+        return m.length >= 3 ? m.slice(0,3) : [m[0]||0, m[1]||0, m[2]||0]; };
       const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v/12.92 : Math.pow((v+0.055)/1.055, 2.4); }; return 0.2126*f(c[0]) + 0.7152*f(c[1]) + 0.0722*f(c[2]); };
       const cs = getComputedStyle(document.documentElement);
       const bg = lum(rgb(cs.getPropertyValue('--bg2')));
