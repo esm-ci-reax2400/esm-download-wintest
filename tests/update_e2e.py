@@ -113,9 +113,20 @@ def start_app():
     return False
 
 
+def _secret():
+    try:
+        return open(os.path.join(INST, "scripts", "secret.txt")).read().strip()
+    except OSError:
+        return ""
+
+
 def api(path, body=None, timeout=60):
+    hdr = {"Content-Type": "application/json"}
+    tok = _secret()
+    if tok:
+        hdr["X-ESM-Token"] = tok   # the app's own actions demand the per-install secret
     req = urllib.request.Request(H + path, data=json.dumps(body or {}).encode() if body is not None else None,
-                                 headers={"Content-Type": "application/json"},
+                                 headers=hdr,
                                  method="POST" if body is not None else "GET")
     return json.loads(urllib.request.urlopen(req, timeout=timeout).read().decode() or "{}")
 
