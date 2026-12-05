@@ -103,6 +103,7 @@ def rpc(m, p):
 
 MB1 = "https://proof.ovh.net/files/1Mb.dat"
 MB10 = "https://proof.ovh.net/files/10Mb.dat"
+RAW = "https://raw.githubusercontent.com/git/git/master/README.md"
 MB100 = "https://proof.ovh.net/files/100Mb.dat"
 
 # a neutral default folder, so no machine path can appear in any window
@@ -149,7 +150,7 @@ with sync_playwright() as pw:
         pg.fill("#addUrl", u)
         pg.dispatch_event("#addUrl", "change")
         v = ""
-        for _ in range(20):
+        for _ in range(50):
             time.sleep(1)
             v = pg.evaluate("() => document.getElementById('addSize').value")
             if v not in ("", "-", "checking...") and not v.startswith("unknown"):
@@ -159,6 +160,9 @@ with sync_playwright() as pw:
     size = probe(MB10)
     if size.startswith("unknown") or size in ("", "-", "checking..."):
         size = probe(MB1)
+    if size.startswith("unknown") or size in ("", "-", "checking..."):
+        size = probe(RAW)
+    print("size after probing:", size)
     info = pg.evaluate("() => ({name: document.getElementById('addName').value, size: document.getElementById('addSize').value, type: document.getElementById('addType').value, dir: document.getElementById('addDir').value, start: !!document.getElementById('btnStartAdd'), later: !!document.getElementById('btnLaterAdd')})")
     rec("the download window shows name, size, folder and the three actions",
         bool(info["name"]) and info["size"] not in ("", "-") and info["type"] not in ("", "-") and bool(info["dir"]) and info["start"] and info["later"],
