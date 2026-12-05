@@ -99,6 +99,69 @@ rec("yt-dlp keeps a previous copy for rollback", hasattr(mod, "ytdlp_rollback") 
 ps = mod.public_settings()
 rec("automatic update checking is a setting and defaults on", ps.get("autoUpdate") is True, str(ps.get("autoUpdate")))
 
+# 7. "you are up to date" and "cannot reach the server" are different answers
+STATE["sha"] = GOOD_SHA
+mod.APP_VERSION = "9.9.9"
+st = run_check()
+rec("a manifest equal to the running version says up to date",
+    st["state"] == "uptodate", "%s" % st["state"])
+mod.APP_VERSION = "1.0.5"
+srv.shutdown()
+time.sleep(0.5)
+os.environ["ESM_UPDATE_MANIFEST"] = "http://127.0.0.1:8096/manifest.json"
+mod.UPDATE_MANIFEST = "http://127.0.0.1:8096/manifest.json"
+mod.APP_UPDATE.update(state="idle")
+st = run_check(20)
+rec("an unreachable update server is reported as unreachable, not as up to date",
+    st["state"] == "error" and st["state"] != "uptodate", "%s | %s" % (st["state"], st.get("detail", "")[:70]))
+
+# 8. a broken extractor is rolled back to the working copy
+binp = os.path.join(D, "bin")
+yt = os.path.join(binp, "yt-dlp.exe")
+prev = yt + ".prev"
+good_version = mod.ytdlp_version()
+if good_version and os.path.exists(yt):
+    import shutil
+    shutil.copyfile(yt, prev)
+    with open(yt, "wb") as f:
+        f.write(b"this is not a program")
+    broken = mod.ytdlp_version()
+    back = mod.ytdlp_rollback()
+    rec("a broken extractor is detected and the previous copy is restored",
+        broken is None and back and (mod.ytdlp_version() or "") == good_version,
+        "broken=%r rolledBack=%s version=%r" % (broken, back, (mod.ytdlp_version() or "")[:40]))
+    try:
+        os.remove(prev)
+    except OSError:
+        pass
+else:
+    rec("a broken extractor is detected and the previous copy is restored", False, "no yt-dlp to test with")
+
+# 9. the extraction smoke test really extracts (this is what the app checks after an update)
+ok, why = mod.ytdlp_smoke(90)
+rec("the post-update smoke test really extracts a link", ok, why[:120])
+
+# 10. a broken staged engine is refused and the working aria2c is untouched
+import hashlib
+ar = os.path.join(binp, "aria2c.exe")
+before = hashlib.sha256(open(ar, "rb").read()).hexdigest() if os.path.exists(ar) else ""
+nxt = os.path.join(binp, "aria2c.next.exe")
+with open(nxt, "wb") as f:
+    f.write(b"not an engine")
+spec2 = importlib.util.spec_from_file_location("esmstart", os.path.join(D, "scripts", "start-esm.py"))
+m2 = importlib.util.module_from_spec(spec2)
+spec2.loader.exec_module(m2)
+swapped = m2.swap_staged_engine()
+after = hashlib.sha256(open(ar, "rb").read()).hexdigest() if os.path.exists(ar) else ""
+rec("a broken staged engine is refused and the working aria2c stays",
+    swapped is False and before == after and not os.path.exists(nxt), "swapped=%s same=%s" % (swapped, before == after))
+
+# 11. the app can ask for a verification report
+ev = mod.engine_verify()
+rec("the app can ask for a post-update verification report",
+    ev.get("app") and (ev.get("ytdlp") or {}).get("extraction") in ("ok", "network", "failed") and "aria2" in ev,
+    json.dumps({k: (v if k != "ytdlp" else v.get("extraction")) for k, v in ev.items()})[:140])
+
 srv.shutdown()
 print("\n%d/%d passed" % (sum(res), len(res)))
 sys.exit(0 if all(res) else 1)
