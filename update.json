@@ -1,8 +1,8 @@
 {
-  "version": "1.1.0",
+  "version": "1.1.1",
   "ext": "1.7.0",
   "url": "https://raw.githubusercontent.com/esm-ci-reax2400/esm-download-wintest/main/ESM-Download-Setup.exe",
-  "sha256": "28125ead618fd7f9c76f6f6449dfd3b8ea5b2050d1a1fb39f071d6d351a79217",
+  "sha256": "1a93597b5d0f056172183e46f378d69b6abc5bcf4450a22d305981f4f92912a7",
   "notes": [
     "New: scan a whole site from the Grab window - same host, up to 25 pages, and it lists the file links it finds",
     "New: catch a link copied in any program. While the switch is on, ESM watches the clipboard and offers to add the link; nothing is added until you press Add it",

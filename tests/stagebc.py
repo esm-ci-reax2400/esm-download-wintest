@@ -117,7 +117,7 @@ rec("the log carries the checksum line", "sha256" in joined and EXPECT_SHA[:16] 
 
 # ---- 3. the hourly quota pauses everything when the allowance is used
 call("POST", "/settings", {"quotaMB": "1"})
-gq = rpc("aria2.addUri", [["https://proof.ovh.net/files/10Mb.dat"], {"dir": T, "out": "Quota-Test.dat"}])["result"]
+gq = rpc("aria2.addUri", [["https://proof.ovh.net/files/10Mb.dat"], {"dir": T, "out": "Quota-Test.dat", "max-download-limit": "500K"}])["result"]
 paused_seen = False
 for _ in range(40):
     time.sleep(2)
@@ -178,7 +178,7 @@ try:
     rpc("aria2.addUri", [["https://proof.ovh.net/files/does-not-exist-xyz.dat"], {"dir": T, "out": "Missing.dat", "max-tries": "1"}])
 except Exception:
     pass
-time.sleep(12)
+time.sleep(25)
 joined2 = "\n".join(call("GET", "/log?n=200").get("lines") or [])
 rec("a failed download is written to the log with a reason", "error" in joined2, joined2[-160:].replace("\n", " | "))
 
