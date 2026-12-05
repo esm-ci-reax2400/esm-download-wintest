@@ -57,11 +57,13 @@ with sync_playwright() as pw:
             pg.evaluate("document.querySelector('.side-item[data-f=\"%s\"]').click()" % f); time.sleep(.3)
             rec("sidebar filter %s" % f, True)
         except Exception as e: rec("sidebar filter %s" % f, False, str(e)[:120])
-    # sort + search
-    for v in ("added", "name", "size", "status", "pct"):
-        pg.select_option("#qSort", v); time.sleep(.2)
+    # sort + search: every column header, both directions
+    hdr = pg.evaluate("() => Array.from(document.querySelectorAll('thead th')).map(t => t.dataset.k).filter(Boolean)")
+    for k in hdr:
+        pg.evaluate("document.querySelector('thead th[data-k=\"%s\"]').click()" % k); time.sleep(.15)
+        pg.evaluate("document.querySelector('thead th[data-k=\"%s\"]').click()" % k); time.sleep(.15)
     pg.fill("#qSearch", "zzzz"); time.sleep(.3); pg.fill("#qSearch", "")
-    rec("sort and search run without error", True)
+    rec("sort and search run without error", len(hdr) >= 7, str(hdr))
     # context menu on a row: run each non-destructive action
     pg.evaluate("document.querySelector('.side-item[data-f=\"all\"]').click()"); time.sleep(.5)
     rows = pg.locator("#rows tr").count()

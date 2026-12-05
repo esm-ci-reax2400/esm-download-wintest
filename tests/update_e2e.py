@@ -3,6 +3,7 @@
 1. Install the previous build (1.0.5) silently into a clean folder. 1.0.4 is not a
    usable base: it shipped a check that restarted its own download on every poll and
    never finished, which is exactly what this test caught. 1.0.5 carries the fix.
+   The target is the real 1.0.6 installer, not a stand-in.
 2. Serve a manifest that advertises 1.0.6, with the real SHA-256 of the 1.0.6 installer.
 3. Start the app with that manifest; the app must find it by itself, download it,
    verify it, and show the prompt. Nothing installs before the click.
@@ -19,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 REPO = os.getcwd()
 OLD = os.path.join(REPO, "ESM-Download-Setup-1.0.5.exe")
-NEW = os.path.join(REPO, "ESM-Download-Setup-1.0.6-test.exe")
+NEW = os.path.join(REPO, "ESM-Download-Setup-1.0.6.exe")
 INST = os.path.join(os.environ["LOCALAPPDATA"], "ESM-Download")
 H = "http://127.0.0.1:6801"
 OUT = os.path.join(REPO, "out")

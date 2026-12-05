@@ -1,16 +1,13 @@
 {
-  "version": "1.0.5",
+  "version": "1.0.6",
   "ext": "1.7.0",
   "url": "https://raw.githubusercontent.com/esm-ci-reax2400/esm-download-wintest/main/ESM-Download-Setup.exe",
-  "sha256": "18c01217104cfe4060a19233363a3b2843aa722d4671ce98d4c138596cc57136",
+  "sha256": "9791c7c531cb17412116db39e8c3a33306ad432e52cf47da87ca0cb0a15570e3",
   "notes": [
-    "The download window you asked for: name, size and type, the folder with a Change button, and Start / Download Later / Cancel on every video or page",
-    "Download Later puts the row in Queued and it stays there until you start it",
-    "Clear completed downloads: rows leave the list, files stay on disk unless you tick the box and confirm",
-    "Drag a link onto the window: one link opens the download window, several go in as one Queued batch",
-    "Automatic update check, weekly and at startup, with what changed and your approval before anything installs",
-    "yt-dlp refreshes separately from the app, with a checksum and a test run before it replaces the working copy",
-    "Arabic labels for the new windows"
+    "Sort the download list from the column headers: click File Name, Size, Progress, Speed, Time Left, Status or Date, and click again for the other direction",
+    "The sorted column is marked with an arrow, and the last choice is remembered the next time you open ESM",
+    "A Date column on the downloads page, showing when each job was added",
+    "The old sort drop-down is gone - the headers do it now"
   ],
   "published": "2026-12-05"
 }

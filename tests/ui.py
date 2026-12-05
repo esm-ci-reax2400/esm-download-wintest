@@ -353,6 +353,47 @@ with sync_playwright() as pw:
     pgt.screenshot(path=os.path.join(OUT, "ui-themes.png"))
     pgt.close()
 
+    # ---- sorting from the column headers, both directions, remembered ----
+    pgs = br.new_page(viewport={"width": 1440, "height": 900})
+    pgs.goto(H, wait_until="load")
+    pgs.wait_for_selector("#btnSettings", timeout=20000)
+    pgs.evaluate("""() => {
+      localStorage.removeItem('esmSort');
+      window.__rows = [
+        {name:'beta.bin', size:200, done:200, status:'complete', gid:'s1', type:'prog', created:1000},
+        {name:'alpha.bin', size:100, done:50, status:'active', gid:'s2', type:'prog', created:2000, speed:1000},
+        {name:'gamma.bin', size:300, done:100, status:'paused', gid:'s3', type:'prog', created:3000}];
+      window.__seed = () => { demo.length = 0; window.__rows.forEach(r => demo.push(Object.assign({}, r))); renderRows(); };
+      setSort('added', -1); window.__seed();
+    }""")
+    def order():
+        pgs.evaluate("window.__seed()")
+        return pgs.evaluate("() => Array.from(document.querySelectorAll('#rows tr td:first-child')).map(td => td.textContent.trim())")
+    def click(k):
+        pgs.evaluate("document.querySelector('thead th[data-k=\"%s\"]').click()" % k)
+        return order()
+    asc = click("name"); desc = click("name")
+    rec("clicking a column header sorts by it, and clicking again reverses it",
+        asc == ["alpha.bin", "beta.bin", "gamma.bin"] and desc == ["gamma.bin", "beta.bin", "alpha.bin"],
+        "%s / %s" % (asc, desc))
+    big = click("size"); small = click("size")
+    rec("size sorts largest first, then smallest first",
+        big == ["gamma.bin", "beta.bin", "alpha.bin"] and small == ["alpha.bin", "beta.bin", "gamma.bin"],
+        "%s / %s" % (big, small))
+    bydate = click("date")
+    saved = pgs.evaluate("() => localStorage.getItem('esmSort')")
+    arrow = pgs.evaluate("() => { const th=document.querySelector('thead th[data-k=date]'); const a=th&&th.querySelector('.sarrow'); return a?a.textContent:''; }")
+    rec("date sorts newest first, the header shows the direction, and the choice is saved",
+        bydate == ["gamma.bin", "beta.bin", "alpha.bin"] and '"date"' in (saved or "") and arrow in ("\u25B2", "\u25BC"),
+        "%s | %s | %s" % (bydate, saved, arrow))
+    pgs.reload(wait_until="load")
+    pgs.wait_for_selector("#btnSettings", timeout=20000)
+    time.sleep(1)
+    kept = pgs.evaluate("() => { const th=document.querySelector('thead th[data-k=date]'); return {cls: th.className, arrow: th.querySelector('.sarrow') ? th.querySelector('.sarrow').textContent : ''}; }")
+    rec("the last sort choice survives a restart of the window", "sorted" in kept["cls"] and kept["arrow"] != "", json.dumps(kept))
+    pgs.evaluate("() => { localStorage.removeItem('esmSort'); }")
+    pgs.close()
+
     bg = open(os.path.join(D, "extension-chrome", "background.js"), encoding="utf-8").read()
     rec("the video button opens the add dialog instead of starting silently",
         "openAddDialog(item.url" in bg and "startVideo(item.url" not in bg, "")
