@@ -384,7 +384,7 @@ with sync_playwright() as pw:
     saved = pgs.evaluate("() => localStorage.getItem('esmSort')")
     arrow = pgs.evaluate("() => { const th=document.querySelector('thead th[data-k=date]'); const a=th&&th.querySelector('.sarrow'); return a?a.textContent:''; }")
     rec("date sorts newest first, the header shows the direction, and the choice is saved",
-        bydate == ["gamma.bin", "beta.bin", "alpha.bin"] and '"date"' in (saved or "") and arrow in ("\u25B2", "\u25BC"),
+        bydate == ["gamma.bin", "beta.bin", "alpha.bin"] and '"date"' in (saved or "") and arrow in (chr(0x25B2), chr(0x25BC)),
         "%s | %s | %s" % (bydate, saved, arrow))
     pgs.reload(wait_until="load")
     pgs.wait_for_selector("#btnSettings", timeout=20000)
