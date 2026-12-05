@@ -316,6 +316,40 @@ with sync_playwright() as pw:
     j2 = call("POST", "/file/delete", {"path": "C:\\Windows\\notepad.exe"})
     rec("refuses to delete a Windows system file", j2.get("ok") is False, str(j2)[:140])
 
+    # ---- themes: a list, a live preview, saved only when applied, readable states ----
+    pgt = br.new_page(viewport={"width": 1440, "height": 900})
+    pgt.goto(H, wait_until="load")
+    pgt.wait_for_selector("#btnSettings", timeout=20000)
+    pgt.evaluate("document.querySelector('#btnSettings').click()")
+    pgt.wait_for_selector("#setThemeList", timeout=10000)
+    nth = pgt.evaluate("() => document.querySelectorAll('#setThemeList button').length")
+    rec("a list of themes is offered", nth >= 5, str(nth))
+    before = pgt.evaluate("() => localStorage.getItem('esmTheme')")
+    pgt.evaluate("() => document.querySelector('#setThemeList button[data-k=\"daylight\"]').click()")
+    time.sleep(1)
+    light = pgt.evaluate("() => ({cls: document.body.classList.contains('light'), bg: getComputedStyle(document.body).backgroundColor, saved: localStorage.getItem('esmTheme')})")
+    rec("a theme previews live and is not saved until applied",
+        light["cls"] and light["saved"] == before, json.dumps(light))
+    ratios = pgt.evaluate("""() => {
+      const rgb = s => (s.match(/\\d+/g) || [0,0,0]).map(Number);
+      const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v/12.92 : Math.pow((v+0.055)/1.055, 2.4); }; return 0.2126*f(c[0]) + 0.7152*f(c[1]) + 0.0722*f(c[2]); };
+      const cs = getComputedStyle(document.documentElement);
+      const bg = lum(rgb(cs.getPropertyValue('--bg2')));
+      const out = {};
+      ['green','yellow','red','accent'].forEach(k => { const c = lum(rgb(cs.getPropertyValue('--'+k))); const a = Math.max(bg,c), b = Math.min(bg,c); out[k] = Math.round(((a+0.05)/(b+0.05))*10)/10; });
+      return out;
+    }""")
+    rec("state colours stay readable on a light theme", all(v >= 3.0 for v in ratios.values()), json.dumps(ratios))
+    pgt.evaluate("document.querySelector('#btnThemeApply').click()")
+    time.sleep(1)
+    pgt.reload(wait_until="load")
+    time.sleep(2)
+    kept = pgt.evaluate("() => ({cls: document.body.classList.contains('light'), saved: localStorage.getItem('esmTheme')})")
+    rec("the chosen theme survives a restart of the window", kept["cls"] and kept["saved"] == "daylight", json.dumps(kept))
+    pgt.evaluate("() => { localStorage.setItem('esmTheme','midnight'); }")
+    pgt.screenshot(path=os.path.join(OUT, "ui-themes.png"))
+    pgt.close()
+
     bg = open(os.path.join(D, "extension-chrome", "background.js"), encoding="utf-8").read()
     rec("the video button opens the add dialog instead of starting silently",
         "openAddDialog(item.url" in bg and "startVideo(item.url" not in bg, "")
