@@ -1,0 +1,16 @@
+{
+  "version": "1.0.5",
+  "ext": "1.7.0",
+  "url": "https://raw.githubusercontent.com/esm-ci-reax2400/esm-download-wintest/main/ESM-Download-Setup.exe",
+  "sha256": "ee038979c9dcb1bba3b264e642ef5f55ec4350effc5b4db67cc7cdb215036957",
+  "notes": [
+    "The download window you asked for: name, size and type, the folder with a Change button, and Start / Download Later / Cancel on every video or page",
+    "Download Later puts the row in Queued and it stays there until you start it",
+    "Clear completed downloads: rows leave the list, files stay on disk unless you tick the box and confirm",
+    "Drag a link onto the window: one link opens the download window, several go in as one Queued batch",
+    "Automatic update check, weekly and at startup, with what changed and your approval before anything installs",
+    "yt-dlp refreshes separately from the app, with a checksum and a test run before it replaces the working copy",
+    "Arabic labels for the new windows"
+  ],
+  "published": "2026-12-05"
+}
