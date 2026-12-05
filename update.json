@@ -1,14 +1,14 @@
 {
-  "version": "1.0.7",
+  "version": "1.0.8",
   "ext": "1.7.0",
   "url": "https://raw.githubusercontent.com/esm-ci-reax2400/esm-download-wintest/main/ESM-Download-Setup.exe",
-  "sha256": "91882a9de0fe809ddb07c4ded19ba21f358af002fe889aedaef73cc0bb44f782",
+  "sha256": "f81535b7cebf9282f2aa4567293d27979291a4b53615aa9bba4bdb5a5bb02420",
   "notes": [
-    "Sort the download list from the column headers: click File Name, Size, Progress, Speed, Time Left, Status or Date, and click again for the other direction",
-    "The sorted column is marked with an arrow, and the last choice is remembered the next time you open ESM",
-    "A Date column on the downloads page, showing when each job was added",
-    "The old sort drop-down is gone - the headers do it now",
-    "The add-download window now shows the real file size even when the server refuses a HEAD request, and never shows a raw network error instead of the size"
+    "The proxy login and the site login are now encrypted with Windows DPAPI instead of sitting in the settings file as plain text",
+    "An old settings file with a plain-text login is sealed the first time 1.0.8 starts, and the login keeps working",
+    "If Windows DPAPI is not available, ESM refuses to save the login and says so instead of writing it in the clear",
+    "Nothing decrypted is written to the log",
+    "The add-download window now shows the real file size even when the server refuses a HEAD request, and never prints a network error in the Size box"
   ],
   "published": "2026-12-05"
 }
