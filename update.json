@@ -1,14 +1,26 @@
 {
-  "version": "1.0.8",
+  "version": "1.0.9",
   "ext": "1.7.0",
   "url": "https://raw.githubusercontent.com/esm-ci-reax2400/esm-download-wintest/main/ESM-Download-Setup.exe",
-  "sha256": "f81535b7cebf9282f2aa4567293d27979291a4b53615aa9bba4bdb5a5bb02420",
+  "sha256": "46476cbf9f0937be42a37f8754d3c515f5107bca8b5cf521093bb35ccfb0394b",
   "notes": [
-    "The proxy login and the site login are now encrypted with Windows DPAPI instead of sitting in the settings file as plain text",
-    "An old settings file with a plain-text login is sealed the first time 1.0.8 starts, and the login keeps working",
-    "If Windows DPAPI is not available, ESM refuses to save the login and says so instead of writing it in the clear",
-    "Nothing decrypted is written to the log",
-    "The add-download window now shows the real file size even when the server refuses a HEAD request, and never prints a network error in the Size box"
+    "The add window shows the whole address and the whole folder path, not a cut-off line",
+    "One clear choice: Download now, Download later, or pick a queue - the old duplicate Start box is gone",
+    "Connections defaults to 8, with the reason written under it: more can get you throttled",
+    "Dates carry the year (2026-12-05 17:24), so no day/month guessing",
+    "Per-row buttons are always visible: pause or resume, open folder, remove, and retry on a failed row",
+    "Tooltips on the toolbar icons",
+    "Music has its own section in the sidebar, and rows are typed by their real category",
+    "Fixed: the Queued pill and the sidebar numbers were too faint, and the scheduler said OFF in green",
+    "Fixed: checkbox spacing, and settings fields that were cut off",
+    "New: an hourly download limit that pauses everything when the allowance is used and says when it resets",
+    "New: choose what happens when everything finishes - nothing, close, lock, sleep or shut down",
+    "New: automatic SHA-256 for .exe/.msi/.apk/.dmg after they finish",
+    "New: a download log - one line per finished or failed download, with the reason, plus the checksum line",
+    "New: keyboard control - Ctrl+A selects the whole list, arrows move, Space pauses or resumes",
+    "New: load a batch list from a file and save the list back out",
+    "New: a series file name template ({show} S{season}E{ep2}) applied when a batch adds episodes",
+    "New: start the next waiting episode in the same folder when one finishes"
   ],
   "published": "2026-12-05"
 }
