@@ -84,29 +84,42 @@ rec("the app answers", ok, H)
 sec = open(os.path.join(INST, "scripts", "secret.txt")).read().strip()
 
 
+def call(m, u, b=None, t=40):
+    r = urllib.request.Request(H + u, data=json.dumps(b).encode() if b is not None else None, method=m,
+                               headers={"X-ESM-Token": sec, "Content-Type": "application/json"})
+    try:
+        return json.loads(urllib.request.urlopen(r, timeout=t).read().decode() or "{}")
+    except Exception as e:
+        return {"_err": str(e)[:200]}
+
+
 def rpc(m, p):
     b = json.dumps({"jsonrpc": "2.0", "id": "s", "method": m, "params": ["token:" + sec] + p}).encode()
     return json.loads(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:6800/jsonrpc", data=b), timeout=40).read())
 
 
 MB1 = "https://proof.ovh.net/files/1Mb.dat"
-MB10 = "https://proof.ovh.net/files/10Mb.dat"
+MB100 = "https://proof.ovh.net/files/100Mb.dat"
 
-# one finished episode in the series folder, two paused
+# a neutral default folder, so no machine path can appear in any window
+call("POST", "/settings", {"baseDir": MISC})
+
+# one finished episode in the series folder, two left waiting in Queued
 rpc("aria2.addUri", [[MB1], {"dir": SHOW, "out": "Example Show S01E01.mp4"}])
-time.sleep(4)
+time.sleep(5)
 rpc("aria2.addUri", [[MB1], {"dir": SHOW, "out": "Example Show S01E02.mp4", "pause": "true"}])
 rpc("aria2.addUri", [[MB1], {"dir": SHOW, "out": "Example Show S01E03.mp4", "pause": "true"}])
 # one finished file in Downloads
 rpc("aria2.addUri", [[MB1], {"dir": MISC, "out": "Sample Report.pdf"}])
-time.sleep(4)
-# a real active download, with two waiting behind it so the Queued count is honest
+time.sleep(5)
+# a real download still running (throttled so it is still going when the shot is taken),
+# with two more waiting behind it so the Queued count is honest
 rpc("aria2.changeGlobalOption", [{"max-concurrent-downloads": "1"}])
-rpc("aria2.addUri", [[MB10], {"dir": MISC, "out": "Sample Video.mp4"}])
-time.sleep(1)
+rpc("aria2.addUri", [[MB100], {"dir": MISC, "out": "Sample Video.mp4", "max-download-limit": "300K"}])
+time.sleep(2)
 rpc("aria2.addUri", [[MB1], {"dir": MISC, "out": "Sample Archive.zip"}])
 rpc("aria2.addUri", [[MB1], {"dir": MISC, "out": "Sample Document.docx"}])
-time.sleep(6)
+time.sleep(8)
 
 from playwright.sync_api import sync_playwright
 
@@ -124,7 +137,7 @@ with sync_playwright() as pw:
     # 2. the download window, filled from a real link
     pg.evaluate("document.querySelector('#btnAdd').click()")
     pg.wait_for_selector("#addUrl", state="visible", timeout=15000)
-    pg.fill("#addUrl", MB10)
+    pg.fill("#addUrl", MB100)
     pg.dispatch_event("#addUrl", "change")
     time.sleep(4)
     info = pg.evaluate("() => ({name: document.getElementById('addName').value, size: document.getElementById('addSize').value, type: document.getElementById('addType').value, dir: document.getElementById('addDir').value, start: !!document.getElementById('btnStartAdd'), later: !!document.getElementById('btnLaterAdd')})")
