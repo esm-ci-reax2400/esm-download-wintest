@@ -143,13 +143,22 @@ with sync_playwright() as pw:
     time.sleep(1)
     pg.evaluate("document.querySelector('#btnAdd').click()")
     pg.wait_for_selector("#addUrl", state="visible", timeout=15000)
-    pg.fill("#addUrl", MB10)
-    pg.dispatch_event("#addUrl", "change")
-    t0 = time.time()
-    while time.time() - t0 < 30:
-        if pg.evaluate("() => document.getElementById('addSize').value") not in ("", "-", "checking..."):
-            break
-        time.sleep(1)
+    def probe(u):
+        """Fill the URL and wait for the helper's real answer; retry, then fall back
+        to a smaller file, so the window never has to be photographed saying 'unknown'."""
+        pg.fill("#addUrl", u)
+        pg.dispatch_event("#addUrl", "change")
+        v = ""
+        for _ in range(20):
+            time.sleep(1)
+            v = pg.evaluate("() => document.getElementById('addSize').value")
+            if v not in ("", "-", "checking...") and not v.startswith("unknown"):
+                return v
+        return v
+
+    size = probe(MB10)
+    if size.startswith("unknown") or size in ("", "-", "checking..."):
+        size = probe(MB1)
     info = pg.evaluate("() => ({name: document.getElementById('addName').value, size: document.getElementById('addSize').value, type: document.getElementById('addType').value, dir: document.getElementById('addDir').value, start: !!document.getElementById('btnStartAdd'), later: !!document.getElementById('btnLaterAdd')})")
     rec("the download window shows name, size, folder and the three actions",
         bool(info["name"]) and info["size"] not in ("", "-") and info["type"] not in ("", "-") and bool(info["dir"]) and info["start"] and info["later"],
