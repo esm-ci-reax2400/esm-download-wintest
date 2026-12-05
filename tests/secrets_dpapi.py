@@ -1,5 +1,8 @@
 """Proxy login and site login must never sit in the settings file as plain text.
 
+(Not named secrets.py on purpose: that name shadows Python's own secrets module, which
+playwright imports - it broke the update test the first time.)
+
 Checks, on real Windows:
  1. Saving a proxy with a login and a site login writes DPAPI-sealed values to esm-settings.json.
  2. The file on disk does not contain the secret in readable form.
@@ -44,6 +47,11 @@ def call(m, u, b=None, t=40):
 def rpc(m, p):
     b = json.dumps({"jsonrpc": "2.0", "id": "s", "method": m, "params": ["token:" + sec()] + p}).encode()
     return json.loads(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:6800/jsonrpc", data=b), timeout=30).read())
+
+
+def proxy_ok(v):
+    """aria2 hides the login inside a proxy address, so compare against its masked form too."""
+    return v == PROXY or (v.startswith("***") and v.endswith("127.0.0.1:9/"))
 
 
 def engine_creds():
@@ -107,7 +115,7 @@ s = call("GET", "/settings")
 rec("settings report the saved login", s.get("hasPass") is True and s.get("user") == USER and s.get("proxy") == PROXY,
     json.dumps({k: s.get(k) for k in ("hasPass", "user", "proxy")})[:140])
 px, us, pw = engine_creds()
-rec("the engine carries the proxy and the login", px == PROXY and us == USER and pw == PASS,
+rec("the engine carries the proxy and the login", proxy_ok(px) and us == USER and pw == PASS,
     json.dumps({"proxy": px, "user": us, "pass_len": len(pw)})[:140])
 
 # 3. nothing secret in the helper log
@@ -122,8 +130,8 @@ rec("the app restarts", ok, H)
 s2 = call("GET", "/settings")
 px2, us2, pw2 = engine_creds()
 rec("after the restart the login is still there and still used",
-    s2.get("hasPass") is True and s2.get("user") == USER and px2 == PROXY and us2 == USER and pw2 == PASS,
-    json.dumps({"hasPass": s2.get("hasPass"), "user": s2.get("user"), "proxy_ok": px2 == PROXY, "engine_user": us2})[:160])
+    s2.get("hasPass") is True and s2.get("user") == USER and proxy_ok(px2) and us2 == USER and pw2 == PASS,
+    json.dumps({"hasPass": s2.get("hasPass"), "user": s2.get("user"), "proxy_ok": proxy_ok(px2), "engine_user": us2})[:160])
 rec("the settings file is still sealed after the restart", not any(n in file_text() for n in NEEDLES), SET)
 
 # 5. an old plain-text settings file is migrated on the next start
@@ -140,8 +148,8 @@ rec("the plain-text file was sealed on start", not any(n in txt2 for n in NEEDLE
     "needles found: %s" % [n for n in NEEDLES if n in txt2])
 s3 = call("GET", "/settings")
 px3, us3, pw3 = engine_creds()
-rec("the migrated login still works", s3.get("hasPass") is True and px3 == PROXY and us3 == USER and pw3 == PASS,
-    json.dumps({"hasPass": s3.get("hasPass"), "proxy_ok": px3 == PROXY})[:120])
+rec("the migrated login still works", s3.get("hasPass") is True and proxy_ok(px3) and us3 == USER and pw3 == PASS,
+    json.dumps({"hasPass": s3.get("hasPass"), "proxy_ok": proxy_ok(px3)})[:120])
 
 # 6. clear the secrets again so later suites are not routed through a dead proxy
 r = call("POST", "/settings", {"proxy": "", "user": "", "pass": ""})
