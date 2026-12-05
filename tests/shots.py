@@ -102,6 +102,7 @@ def rpc(m, p):
 
 
 BUNNY = "https://raw.githubusercontent.com/mediaelement/mediaelement-files/master/big_buck_bunny.mp4"
+MP4 = "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4"
 MB1 = "https://proof.ovh.net/files/1Mb.dat"
 MB10 = "https://proof.ovh.net/files/10Mb.dat"
 RAW = "https://raw.githubusercontent.com/git/git/master/README.md"
@@ -158,7 +159,9 @@ with sync_playwright() as pw:
                 return v
         return v
 
-    size = probe(BUNNY)
+    size = probe(MP4)
+    if size.startswith("unknown") or size in ("", "-", "checking..."):
+        size = probe(BUNNY)
     if size.startswith("unknown") or size in ("", "-", "checking..."):
         size = probe(MB10)
     if size.startswith("unknown") or size in ("", "-", "checking..."):
