@@ -224,6 +224,63 @@ with sync_playwright() as pw:
         "shown=%r pwned=%s imgs=%d" % (shown[:80], pwned, imgs))
     pgx.screenshot(path=os.path.join(OUT, "ui-manga-title.png"))
     pgx.close()
+    # ---- IDM-style add dialog ----
+    pgd = br.new_page(viewport={"width": 1440, "height": 900})
+    pgd.goto(H, wait_until="load")
+    pgd.wait_for_selector("#btnAdd", timeout=20000)
+    pgd.evaluate("document.querySelector('#btnAdd').click()")
+    pgd.wait_for_selector("#addUrl", state="visible", timeout=15000)
+    pgd.fill("#addUrl", "https://proof.ovh.net/files/1Mb.dat")
+    pgd.evaluate("() => document.getElementById('addUrl').dispatchEvent(new Event('input',{bubbles:true}))")
+    pgd.evaluate("async () => { if (typeof refreshAddSize === 'function') await refreshAddSize(); }")
+    time.sleep(2)
+    info = pgd.evaluate("() => ({size: document.getElementById('addSize').value, type: document.getElementById('addType').value, name: document.getElementById('addName').value, later: !!document.getElementById('btnLaterAdd'), change: !!document.getElementById('btnChangeDir')})")
+    rec("add dialog shows name, size and type",
+        ("MB" in info["size"] or "KB" in info["size"]) and info["type"] not in ("-", "") and info["name"].endswith(".dat"),
+        json.dumps(info)[:170])
+    rec("add dialog has Start, Download Later and Change folder",
+        info["later"] and info["change"], json.dumps(info)[:120])
+
+    pgd.evaluate("document.querySelector('#btnChangeDir').click()")
+    pgd.wait_for_selector("#dirList", timeout=10000)
+    time.sleep(2)
+    dirs = pgd.evaluate("() => [...document.querySelectorAll('#dirList button')].map(b=>b.textContent)")
+    path = pgd.inner_text("#dirPath")
+    rec("folder picker lists folders from disk", len(dirs) > 0 and ("\\" in path or "/" in path),
+        (path[:60] + " | " + str(dirs[:4])))
+    pgd.evaluate("document.querySelector('#btnDirUse').click()")
+    time.sleep(1)
+    chosen = pgd.input_value("#addDir")
+    rec("the chosen folder goes into Save to", bool(chosen), chosen[:80])
+    pgd.screenshot(path=os.path.join(OUT, "ui-add-dialog.png"))
+
+    pgd.evaluate("document.querySelector('#btnLaterAdd').click()")
+    time.sleep(4)
+    wait_txt = pgd.inner_text("#cWait")
+    rows = pgd.evaluate("() => [...document.querySelectorAll('#rows tr')].map(r=>r.innerText)")
+    queued = [r for r in rows if "Queued" in r]
+    rec("Download Later leaves the row in Queued", len(queued) >= 1,
+        (wait_txt + " | " + (queued[0][:120] if queued else "no queued row")))
+    pgd.screenshot(path=os.path.join(OUT, "ui-queued.png"))
+    pgd.close()
+
+    # a link dragged onto the window opens the same dialog, like IDM
+    pgz = br.new_page(viewport={"width": 1440, "height": 900})
+    pgz.goto(H, wait_until="load")
+    pgz.wait_for_selector("#btnAdd", timeout=20000)
+    pgz.evaluate("""() => {
+      const dt = new DataTransfer();
+      dt.setData('text/uri-list', 'https://proof.ovh.net/files/1Mb.dat');
+      document.dispatchEvent(new DragEvent('drop', {dataTransfer: dt, bubbles: true, cancelable: true}));
+    }""")
+    time.sleep(2)
+    shown = pgz.evaluate("() => ({open: document.getElementById('dlgAdd').classList.contains('open') || getComputedStyle(document.getElementById('dlgAdd')).display !== 'none', url: document.getElementById('addUrl').value})")
+    rec("a dropped link opens the add dialog", shown["url"].startswith("https://proof.ovh.net/"), json.dumps(shown)[:120])
+    pgz.close()
+
+    bg = open(os.path.join(D, "extension-chrome", "background.js"), encoding="utf-8").read()
+    rec("the video button opens the add dialog instead of starting silently",
+        "openAddDialog(item.url" in bg and "startVideo(item.url" not in bg, "")
     br.close()
 rpc("aria2.remove", [g])
 print("SUMMARY", sum(1 for _, ok in res if ok), "passed of", len(res))
