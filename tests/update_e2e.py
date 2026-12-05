@@ -43,6 +43,7 @@ def sha(path):
 NEW_SHA = sha(NEW)
 OLD_SHA = sha(OLD)
 STATE = {"sha": NEW_SHA, "version": "1.0.6"}
+HITS = {"exe": 0}
 PORT = 8091
 
 
@@ -61,6 +62,7 @@ class Srv(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
         if self.path.startswith("/setup.exe"):
+            HITS["exe"] += 1
             data = open(NEW, "rb").read()
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
@@ -138,7 +140,7 @@ rec("the app starts and answers", start_app(), H)
 v0 = installed_version()
 rec("the app is on the previous version before the update", v0 == "1.0.5", v0)
 
-st = api("/app/update")
+st = api("/app/update/check", {})
 t0 = time.time()
 while time.time() - t0 < 240:
     st = api("/app/update")
@@ -149,6 +151,13 @@ rec("the app finds the new version from the manifest and verifies the download",
     st.get("state") == "ready" and st.get("version") == "1.0.6",
     "%s v%s %s" % (st.get("state"), st.get("version"), (st.get("detail") or "")[:80]))
 rec("the update prompt carries what changed", bool(st.get("notes")), str(st.get("notes"))[:100])
+
+# asking for the state again must be a read: no second download, no state churn
+hits0 = HITS["exe"]
+reads = [api("/app/update") for _ in range(5)]
+rec("asking for the state again keeps the verified file and downloads nothing",
+    all(r.get("state") == "ready" and r.get("version") == "1.0.6" for r in reads) and HITS["exe"] == hits0,
+    "%s | installer fetches %d -> %d" % (reads[-1].get("state"), hits0, HITS["exe"]))
 
 # nothing may be installed yet
 still = installed_version()
@@ -208,12 +217,12 @@ with sync_playwright() as pw:
 STATE["sha"] = "0" * 64
 STATE["version"] = "9.9.9"
 try:
-    api("/app/update")
+    api("/app/update/check", {})
 except Exception:
     pass
 stop_engine()
 start_app()
-st2 = api("/app/update")
+st2 = api("/app/update/check", {})
 t0 = time.time()
 while time.time() - t0 < 180:
     st2 = api("/app/update")
