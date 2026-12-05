@@ -7,7 +7,8 @@
     "Sort the download list from the column headers: click File Name, Size, Progress, Speed, Time Left, Status or Date, and click again for the other direction",
     "The sorted column is marked with an arrow, and the last choice is remembered the next time you open ESM",
     "A Date column on the downloads page, showing when each job was added",
-    "The old sort drop-down is gone - the headers do it now"
+    "The old sort drop-down is gone - the headers do it now",
+    "The add-download window now shows the real file size even when the server refuses a HEAD request, and never shows a raw network error instead of the size"
   ],
   "published": "2026-12-05"
 }
