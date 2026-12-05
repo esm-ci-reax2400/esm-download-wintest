@@ -89,9 +89,12 @@ def stop_engine():
         urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:6800/jsonrpc", data=body), timeout=10).read()
     except Exception:
         pass
-    subprocess.run(["taskkill", "/F", "/IM", "python.exe"], capture_output=True)
-    subprocess.run(["taskkill", "/F", "/IM", "pythonw.exe"], capture_output=True)
-    subprocess.run(["taskkill", "/F", "/IM", "aria2c.exe"], capture_output=True)
+    # only the app's own processes: a blanket taskkill of python.exe also killed
+    # this test, which is how the first full run of this path died
+    ps = ("Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '%s*' } | "
+          "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+          % INST.replace("'", "''"))
+    subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True)
     time.sleep(2)
 
 
