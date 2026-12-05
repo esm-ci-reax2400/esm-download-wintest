@@ -102,6 +102,7 @@ def rpc(m, p):
 
 
 MB1 = "https://proof.ovh.net/files/1Mb.dat"
+MB10 = "https://proof.ovh.net/files/10Mb.dat"
 MB100 = "https://proof.ovh.net/files/100Mb.dat"
 
 # a neutral default folder, so no machine path can appear in any window
@@ -142,9 +143,13 @@ with sync_playwright() as pw:
     time.sleep(1)
     pg.evaluate("document.querySelector('#btnAdd').click()")
     pg.wait_for_selector("#addUrl", state="visible", timeout=15000)
-    pg.fill("#addUrl", MB100)
+    pg.fill("#addUrl", MB10)
     pg.dispatch_event("#addUrl", "change")
-    time.sleep(4)
+    t0 = time.time()
+    while time.time() - t0 < 30:
+        if pg.evaluate("() => document.getElementById('addSize').value") not in ("", "-", "checking..."):
+            break
+        time.sleep(1)
     info = pg.evaluate("() => ({name: document.getElementById('addName').value, size: document.getElementById('addSize').value, type: document.getElementById('addType').value, dir: document.getElementById('addDir').value, start: !!document.getElementById('btnStartAdd'), later: !!document.getElementById('btnLaterAdd')})")
     rec("the download window shows name, size, folder and the three actions",
         bool(info["name"]) and info["size"] not in ("", "-") and info["type"] not in ("", "-") and bool(info["dir"]) and info["start"] and info["later"],
