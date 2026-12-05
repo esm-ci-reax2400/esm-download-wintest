@@ -278,6 +278,44 @@ with sync_playwright() as pw:
     rec("a dropped link opens the add dialog", shown["url"].startswith("https://proof.ovh.net/"), json.dumps(shown)[:120])
     pgz.close()
 
+    # ---- clear completed: the row leaves the list, the file stays ----
+    cd = os.path.join(T, "Clear")
+    os.makedirs(cd, exist_ok=True)
+    cg = rpc("aria2.addUri", [["https://proof.ovh.net/files/1Mb.dat"], {"dir": cd, "out": "clear-me.dat"}])["result"]
+    t0 = time.time()
+    done = False
+    while time.time() - t0 < 150:
+        if rpc("aria2.tellStatus", [cg, ["status"]])["result"]["status"] == "complete":
+            done = True
+            break
+        time.sleep(2)
+    cpath = os.path.join(cd, "clear-me.dat")
+    pgc = br.new_page(viewport={"width": 1440, "height": 900})
+    pgc.goto(H, wait_until="load")
+    pgc.wait_for_selector("#btnClearDone", timeout=20000)
+    time.sleep(2)
+    pgc.evaluate("document.querySelector('#btnClearDone').click()")
+    pgc.wait_for_selector("#dlgClearDone", timeout=10000)
+    dlg = pgc.evaluate("() => ({files: document.getElementById('clrFiles').checked, warn: getComputedStyle(document.getElementById('clrWarn')).display, text: document.getElementById('clrCount').textContent})")
+    rec("clear-completed asks first and leaves the files alone by default",
+        dlg["files"] is False and dlg["warn"] == "none", json.dumps(dlg)[:140])
+    pgc.evaluate("document.querySelector('#btnClearGo').click()")
+    time.sleep(4)
+    rows_txt = pgc.inner_text("#rows")
+    rec("clearing removes the finished row and keeps the file on disk",
+        done and "clear-me.dat" not in rows_txt and os.path.isfile(cpath),
+        "complete=%s onDisk=%s rowGone=%s" % (done, os.path.isfile(cpath), "clear-me.dat" not in rows_txt))
+    pgc.close()
+
+    # the destructive branch, checked at the helper level
+    probe_file = os.path.join(cd, "delete-me.txt")
+    open(probe_file, "w", encoding="utf-8").write("bye")
+    j = call("POST", "/file/delete", {"path": probe_file})
+    rec("deletes a finished file only when asked explicitly",
+        j.get("ok") is True and not os.path.exists(probe_file), str(j)[:120])
+    j2 = call("POST", "/file/delete", {"path": "C:\\Windows\\notepad.exe"})
+    rec("refuses to delete a Windows system file", j2.get("ok") is False, str(j2)[:140])
+
     bg = open(os.path.join(D, "extension-chrome", "background.js"), encoding="utf-8").read()
     rec("the video button opens the add dialog instead of starting silently",
         "openAddDialog(item.url" in bg and "startVideo(item.url" not in bg, "")
