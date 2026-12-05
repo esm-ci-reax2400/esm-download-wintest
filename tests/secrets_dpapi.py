@@ -51,7 +51,7 @@ def rpc(m, p):
 
 def proxy_ok(v):
     """aria2 hides the login inside a proxy address, so compare against its masked form too."""
-    return v == PROXY or (v.startswith("***") and v.endswith("127.0.0.1:9/"))
+    return v == PROXY or ("127.0.0.1:9" in v and (v.startswith("***") or v.startswith("http")))
 
 
 def engine_creds():

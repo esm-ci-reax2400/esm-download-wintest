@@ -97,7 +97,7 @@ EXE_URL = "http://127.0.0.1:%d/Sample-Installer.exe" % PORT
 EXPECT_SHA = None
 
 # ---- 1. the automatic checksum for an installer
-gid = rpc("aria2.addUri", [[EXE_URL]], {"dir": T, "out": "Sample-Installer.exe"})["result"]
+gid = rpc("aria2.addUri", [[EXE_URL], {"dir": T, "out": "Sample-Installer.exe"}])["result"]
 st = wait_done(gid)
 time.sleep(6)          # the helper computes the hash in its own thread
 cs = call("GET", "/checksum?gid=" + gid)
@@ -117,7 +117,7 @@ rec("the log carries the checksum line", "sha256" in joined and EXPECT_SHA[:16] 
 
 # ---- 3. the hourly quota pauses everything when the allowance is used
 call("POST", "/settings", {"quotaMB": "1"})
-gq = rpc("aria2.addUri", [["https://proof.ovh.net/files/10Mb.dat"]], {"dir": T, "out": "Quota-Test.dat"})["result"]
+gq = rpc("aria2.addUri", [["https://proof.ovh.net/files/10Mb.dat"], {"dir": T, "out": "Quota-Test.dat"}])["result"]
 paused_seen = False
 for _ in range(40):
     time.sleep(2)
@@ -160,8 +160,8 @@ rec("a name with no episode number is kept as it is",
 call("POST", "/settings", {"seriesTemplate": "", "autoNext": "1"})
 folder = os.path.join(T, "Auto Next")
 os.makedirs(folder, exist_ok=True)
-g1 = rpc("aria2.addUri", [["https://proof.ovh.net/files/1Mb.dat"]], {"dir": folder, "out": "Ep1.mp4", "pause": "true"})["result"]
-g2 = rpc("aria2.addUri", [["https://proof.ovh.net/files/1Mb.dat"]], {"dir": folder, "out": "Ep2.mp4", "pause": "true"})["result"]
+g1 = rpc("aria2.addUri", [["https://proof.ovh.net/files/1Mb.dat"], {"dir": folder, "out": "Ep1.mp4", "pause": "true"}])["result"]
+g2 = rpc("aria2.addUri", [["https://proof.ovh.net/files/1Mb.dat"], {"dir": folder, "out": "Ep2.mp4", "pause": "true"}])["result"]
 rpc("aria2.unpause", [g1])
 st1 = wait_done(g1, 90)
 time.sleep(8)
@@ -175,7 +175,7 @@ call("POST", "/settings", {"autoNext": "0"})
 
 # ---- 6. the log is readable and honest about a failure
 try:
-    rpc("aria2.addUri", [["https://proof.ovh.net/files/does-not-exist-xyz.dat"]], {"dir": T, "out": "Missing.dat", "max-tries": "1"})
+    rpc("aria2.addUri", [["https://proof.ovh.net/files/does-not-exist-xyz.dat"], {"dir": T, "out": "Missing.dat", "max-tries": "1"}])
 except Exception:
     pass
 time.sleep(12)

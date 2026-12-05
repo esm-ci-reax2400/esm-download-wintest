@@ -1,15 +1,15 @@
 """End-to-end update proof on real Windows.
 
-1. Install the previous build (1.0.8) silently into a clean folder. 1.0.4 is not a
+1. Install the previous build (1.0.9) silently into a clean folder. 1.0.4 is not a
    usable base: it shipped a check that restarted its own download on every poll and
-   never finished, which is exactly what this test caught. 1.0.8 carries the fix.
-   The target is the real 1.0.9 installer, not a stand-in.
-2. Serve a manifest that advertises 1.0.9, with the real SHA-256 of the 1.0.9 installer.
+   never finished, which is exactly what this test caught. 1.0.9 carries the fix.
+   The target is the real 1.1.0 installer, not a stand-in.
+2. Serve a manifest that advertises 1.1.0, with the real SHA-256 of the 1.1.0 installer.
 3. Start the app with that manifest; the app must find it by itself, download it,
    verify it, and show the prompt. Nothing installs before the click.
 4. Click "Download and install" in the real UI.
 5. Install the downloaded, verified file and start the app again: the running version
-   must be 1.0.9, and the post-update check must show that link extraction still works.
+   must be 1.1.0, and the post-update check must show that link extraction still works.
 6. Then a corrupt manifest (wrong SHA): the app must refuse, say so, and stay working.
 
 The only simulated part: nobody can click Next in an NSIS wizard on a headless runner,
@@ -19,8 +19,8 @@ import hashlib, json, os, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 REPO = os.getcwd()
-OLD = os.path.join(REPO, "ESM-Download-Setup-1.0.8.exe")
-NEW = os.path.join(REPO, "ESM-Download-Setup-1.0.9.exe")
+OLD = os.path.join(REPO, "ESM-Download-Setup-1.0.9.exe")
+NEW = os.path.join(REPO, "ESM-Download-Setup-1.1.0.exe")
 INST = os.path.join(os.environ["LOCALAPPDATA"], "ESM-Download")
 H = "http://127.0.0.1:6801"
 OUT = os.path.join(REPO, "out")
@@ -43,7 +43,7 @@ def sha(path):
 
 NEW_SHA = sha(NEW)
 OLD_SHA = sha(OLD)
-STATE = {"sha": NEW_SHA, "version": "1.0.9"}
+STATE = {"sha": NEW_SHA, "version": "1.1.0"}
 HITS = {"exe": 0}
 PORT = 8091
 
@@ -147,13 +147,13 @@ subprocess.run([OLD, "/S"], check=False)
 t0 = time.time()
 while time.time() - t0 < 120 and not os.path.exists(os.path.join(INST, "ESM-Download.exe")):
     time.sleep(3)
-rec("the previous build (1.0.8) installs on a clean runner",
+rec("the previous build (1.0.9) installs on a clean runner",
     os.path.exists(os.path.join(INST, "ESM-Download.exe")), INST)
 
 # ---------------- 2-3. the app finds the update by itself ----------------
 rec("the app starts and answers", start_app(), H)
 v0 = installed_version()
-rec("the app is on the previous version before the update", v0 == "1.0.8", v0)
+rec("the app is on the previous version before the update", v0 == "1.0.9", v0)
 
 st = api("/app/update/check", {})
 t0 = time.time()
@@ -163,7 +163,7 @@ while time.time() - t0 < 240:
         break
     time.sleep(3)
 rec("the app finds the new version from the manifest and verifies the download",
-    st.get("state") == "ready" and st.get("version") == "1.0.9",
+    st.get("state") == "ready" and st.get("version") == "1.1.0",
     "%s v%s %s" % (st.get("state"), st.get("version"), (st.get("detail") or "")[:80]))
 rec("the update prompt carries what changed", bool(st.get("notes")), str(st.get("notes"))[:100])
 
@@ -171,12 +171,12 @@ rec("the update prompt carries what changed", bool(st.get("notes")), str(st.get(
 hits0 = HITS["exe"]
 reads = [api("/app/update") for _ in range(5)]
 rec("asking for the state again keeps the verified file and downloads nothing",
-    all(r.get("state") == "ready" and r.get("version") == "1.0.9" for r in reads) and HITS["exe"] == hits0,
+    all(r.get("state") == "ready" and r.get("version") == "1.1.0" for r in reads) and HITS["exe"] == hits0,
     "%s | installer fetches %d -> %d" % (reads[-1].get("state"), hits0, HITS["exe"]))
 
 # nothing may be installed yet
 still = installed_version()
-rec("nothing is installed before the user approves", still == "1.0.8", still)
+rec("nothing is installed before the user approves", still == "1.0.9", still)
 
 # ---------------- 4. the real UI: the prompt and the click ----------------
 from playwright.sync_api import sync_playwright
@@ -192,7 +192,7 @@ with sync_playwright() as pw:
     pg.wait_for_selector("#dlgUpdate", state="visible", timeout=60000)
     shown = pg.evaluate("() => ({ver: document.getElementById('updVer').textContent, notes: document.getElementById('updNotes').innerText.slice(0,120), ext: document.getElementById('updExt').textContent.slice(0,80)})")
     rec("the app shows the version and what changed, and waits",
-        "1.0.9" in shown["ver"] and len(shown["notes"]) > 10, json.dumps(shown)[:180])
+        "1.1.0" in shown["ver"] and len(shown["notes"]) > 10, json.dumps(shown)[:180])
     pg.screenshot(path=os.path.join(OUT, "update-prompt.png"))
     pg.evaluate("document.querySelector('#btnUpdInstall').click()")
     time.sleep(6)
@@ -208,7 +208,7 @@ subprocess.run([target, "/S"], check=False)
 time.sleep(20)
 rec("the app starts again after the update", start_app(), H)
 v1 = installed_version()
-rec("the running version is the new one", v1 == "1.0.9", v1)
+rec("the running version is the new one", v1 == "1.1.0", v1)
 ev = api("/engine/verify", {}, timeout=180)
 yt = (ev or {}).get("ytdlp") or {}
 rec("link extraction still works after the update",
@@ -219,12 +219,12 @@ with sync_playwright() as pw:
     pg = br.new_page(viewport={"width": 1440, "height": 900})
     pg.goto(H, wait_until="load")
     pg.wait_for_selector("#btnSettings", timeout=30000)
-    pg.evaluate("() => { localStorage.setItem('esmUpdPending', JSON.stringify({version:'1.0.9',ext:'1.7.0'})); }")
+    pg.evaluate("() => { localStorage.setItem('esmUpdPending', JSON.stringify({version:'1.1.0',ext:'1.7.0'})); }")
     pg.reload(wait_until="load")
     pg.wait_for_selector("#dlgUpdV", state="visible", timeout=60000)
     done = pg.evaluate("() => ({t: document.getElementById('updVTitle').textContent, v: document.getElementById('updVVer').textContent, e: document.getElementById('updVEng').textContent})")
     rec("the app says it is on the new version only after checking",
-        "Updated" in done["t"] and "1.0.9" in done["t"] and "extraction" in done["e"].lower(), json.dumps(done)[:200])
+        "Updated" in done["t"] and "1.1.0" in done["t"] and "extraction" in done["e"].lower(), json.dumps(done)[:200])
     pg.screenshot(path=os.path.join(OUT, "update-done.png"))
     br.close()
 
@@ -246,7 +246,7 @@ while time.time() - t0 < 180:
     time.sleep(3)
 v2 = installed_version()
 rec("a corrupt update is refused and the install keeps working",
-    st2.get("state") == "error" and v2 == "1.0.9",
+    st2.get("state") == "error" and v2 == "1.1.0",
     "%s | %s | running %s" % (st2.get("state"), (st2.get("detail") or "")[:90], v2))
 
 stop_engine()
