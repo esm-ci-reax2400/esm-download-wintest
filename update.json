@@ -2,7 +2,7 @@
   "version": "1.0.6",
   "ext": "1.7.0",
   "url": "https://raw.githubusercontent.com/esm-ci-reax2400/esm-download-wintest/main/ESM-Download-Setup.exe",
-  "sha256": "9791c7c531cb17412116db39e8c3a33306ad432e52cf47da87ca0cb0a15570e3",
+  "sha256": "dd84844313eb3d6bbbd9f3fd76b2bd22cfa19b9fbaa138c107b332ef8eb7b06f",
   "notes": [
     "Sort the download list from the column headers: click File Name, Size, Progress, Speed, Time Left, Status or Date, and click again for the other direction",
     "The sorted column is marked with an arrow, and the last choice is remembered the next time you open ESM",
