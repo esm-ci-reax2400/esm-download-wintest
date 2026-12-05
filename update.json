@@ -2,7 +2,7 @@
   "version": "1.0.5",
   "ext": "1.7.0",
   "url": "https://raw.githubusercontent.com/esm-ci-reax2400/esm-download-wintest/main/ESM-Download-Setup.exe",
-  "sha256": "920f9101c3e7427b0f5f4afb978a37c64e466b57df807d8e2f01a195c6ece87b",
+  "sha256": "000a1d198e864f5168ceb79bfd2fb5a6daf148f843057764cbfb53676a770c3b",
   "notes": [
     "The download window you asked for: name, size and type, the folder with a Change button, and Start / Download Later / Cancel on every video or page",
     "Download Later puts the row in Queued and it stays there until you start it",
