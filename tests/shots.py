@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 REPO = os.getcwd()
 INST = os.path.join(os.environ["LOCALAPPDATA"], "ESM-Download")
-SETUP = os.path.join(REPO, "ESM-Download-Setup-1.0.6.exe")
+SETUP = os.path.join(REPO, "ESM-Download-Setup.exe")
 ROOT = "C:\\ESM-Shots"
 SHOW = os.path.join(ROOT, "Example Show")
 MISC = os.path.join(ROOT, "Downloads")
