@@ -38,11 +38,14 @@ for d in (SHOW, MISC, OUT):
     os.makedirs(d, exist_ok=True)
 
 SHA = sha(SETUP)
+SERVE = {"on": False}
 
 
 class Man(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/manifest.json"):
+            if not SERVE["on"]:
+                self.send_response(404); self.end_headers(); return
             b = json.dumps({"version": "1.0.7",
                             "url": "http://127.0.0.1:%d/setup.exe" % PORT,
                             "sha256": SHA, "ext": "1.7.0",
@@ -135,6 +138,8 @@ with sync_playwright() as pw:
     pg.screenshot(path=os.path.join(OUT, "01-main-window.png"))
 
     # 2. the download window, filled from a real link
+    pg.evaluate("() => { try{UI.close('dlgUpdate');}catch(e){} }")
+    time.sleep(1)
     pg.evaluate("document.querySelector('#btnAdd').click()")
     pg.wait_for_selector("#addUrl", state="visible", timeout=15000)
     pg.fill("#addUrl", MB100)
@@ -180,7 +185,13 @@ with sync_playwright() as pw:
     pg.evaluate("() => document.querySelector('#btnThemeCancel').click()")
     time.sleep(1)
 
-    # 6. the update window, fed by the local manifest
+    # 6. the update window, fed by the local manifest (it only starts existing now,
+    # so it could not cover the earlier shots)
+    SERVE["on"] = True
+    pg.evaluate("() => { try{UI.close('dlgSet');}catch(e){} }")
+    time.sleep(1)
+    pg.evaluate("document.querySelector('#btnSettings').click()")
+    pg.wait_for_selector("#btnAppUpd", timeout=15000)
     pg.evaluate("document.querySelector('#btnAppUpd').click()")
     pg.wait_for_selector("#dlgUpdate", state="visible", timeout=180000)
     time.sleep(1)
