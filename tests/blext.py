@@ -172,13 +172,18 @@ with sync_playwright() as pw:
           const r = host.shadowRoot; r.querySelector('#btn').click(); r.querySelector('#go').click();
         }""")
         status = ""
-        for _ in range(200):
+        app = None
+        for _ in range(240):
             pg.wait_for_timeout(500)
             status = pg.evaluate("""() => {
               const host = [...document.documentElement.children].find(e => e.shadowRoot && e.shadowRoot.querySelector('#btn'));
               return host ? host.shadowRoot.querySelector('#st').textContent : '';
             }""")
-            if "تمت إضافة" in status or "لم أجد" in status or "تعذر" in status:
+            for cand in ctx.pages:
+                if "#batch=" in cand.url:
+                    app = cand
+                    break
+            if app or "لم أجد" in status or "تعذر" in status:
                 break
         pg.screenshot(path=os.path.join(OUT, "blext-panel.png"))
         ver = pg.evaluate("""() => {
@@ -190,18 +195,37 @@ with sync_playwright() as pw:
           return host ? host.shadowRoot.querySelector('#go').textContent : '';
         }""")
         rec("panel shows the extension version", "1.7.1" in ver, ver[:60])
-        rec("panel reports the batch was added", "تمت إضافة 2" in status, status[:260])
-        rec("panel says whether they are queued or downloading",
-            ("قائمة الانتظار" in status) or ("بدأ تحميلها" in status) or ("بتحمل الآن" in status), status[:220])
         rec("a check that never clears is reported as a check",
             "فحص متصفح" in status and "3:" in status, status[:260])
         rec("the panel never calls a browser check 'no links found'",
             "لم أجد" not in status, status[:260])
         rec("the panel offers a retry after a check", "أعد المحاولة" in go_label, go_label[:60])
+        rec("the panel opens one dialog in ESM with the whole list instead of adding on its own",
+            app is not None, status[:200])
 
-        w = ((rpc("aria2.tellWaiting", [0, 100]).get("result") or [])
-             + (rpc("aria2.tellActive", []).get("result") or [])
-             + (rpc("aria2.tellStopped", [0, 200]).get("result") or []))   # finished items still count
+        def aria_all():
+            return ((rpc("aria2.tellWaiting", [0, 200]).get("result") or [])
+                    + (rpc("aria2.tellActive", []).get("result") or [])
+                    + (rpc("aria2.tellStopped", [0, 200]).get("result") or []))
+
+        if app:
+            app.wait_for_selector("#btList", state="visible", timeout=20000)
+            time.sleep(1)
+            listed = app.input_value("#btList")
+            rec("the dialog lists exactly the episodes it is about to add",
+                listed.count("bkvideo.site") == 2, listed.replace("\n", " | ")[:220])
+            rec("nothing is added to ESM before he confirms",
+                len(aria_all()) == 0, "items=%d" % len(aria_all()))
+            app.select_option("#btMode", "later")
+            app.click("#btnBatchStart")
+            time.sleep(6)
+            waiting = rpc("aria2.tellWaiting", [0, 200]).get("result") or []
+            active = rpc("aria2.tellActive", []).get("result") or []
+            rec("confirming with the waiting choice adds them paused, and none of them runs",
+                len(waiting) >= 2 and not active,
+                "waiting=%d active=%d" % (len(waiting), len(active)))
+
+        w = aria_all()
         names = []
         for it in w:
             try:

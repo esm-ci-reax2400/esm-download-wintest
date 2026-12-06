@@ -464,6 +464,66 @@ with sync_playwright() as pw:
     pgc.screenshot(path=os.path.join(OUT, "ui-after-clear.png"))
     pgc.close()
 
+    # --- nothing starts by itself: an add waits until he presses Start queue or Resume ---
+    def find_by_name(nm):
+        for meth, args in (("aria2.tellActive", []), ("aria2.tellWaiting", [0, 200])):
+            for it in (rpc(meth, args).get("result") or []):
+                p_ = ((it.get("files") or [{}])[0].get("path") or "")
+                if p_.replace("\\", "/").endswith(nm):
+                    return meth, it
+        return None, None
+
+    pgn = br.new_page(viewport={"width": 1440, "height": 900})
+    pgn.on("dialog", lambda d: d.accept())
+    pgn.goto(H, wait_until="load")
+    pgn.wait_for_selector("#btnSettings", timeout=20000)
+    time.sleep(2)
+    pgn.evaluate("document.querySelector('#btnAdd').click()")
+    pgn.wait_for_selector("#addUrl", state="visible", timeout=10000)
+    pgn.fill("#addUrl", "https://proof.ovh.net/files/1Mb.dat")
+    pgn.fill("#addName", "ui-wait.bin")
+    hint = pgn.inner_text("#addWaitHint")
+    pgn.evaluate("document.querySelector('#btnAddToList').click()")
+    time.sleep(4)
+    meth, it = find_by_name("ui-wait.bin")
+    rec("the add window says plainly that the item waits for his press",
+        "Nothing starts by itself" in hint, hint[:120])
+    rec("adding without choosing Download now leaves the download waiting, not running",
+        meth == "aria2.tellWaiting" and (it or {}).get("status") in ("paused", "waiting"),
+        "found in %s status=%s" % (meth, (it or {}).get("status")))
+    # opening the window again must not start it
+    pgn.goto(H, wait_until="load")
+    pgn.wait_for_selector("#btnSettings", timeout=20000)
+    time.sleep(5)
+    meth2, it2 = find_by_name("ui-wait.bin")
+    rec("opening the app again does not start it",
+        meth2 == "aria2.tellWaiting" and (it2 or {}).get("status") in ("paused", "waiting"),
+        "found in %s status=%s" % (meth2, (it2 or {}).get("status")))
+    # his press starts it
+    row = pgn.locator("#rows tr", has_text="ui-wait.bin").first
+    row.click()
+    time.sleep(1)
+    pgn.evaluate("document.querySelector('#btnResume').click()")
+    time.sleep(5)
+    meth3, it3 = find_by_name("ui-wait.bin")
+    rec("pressing Resume starts the waiting download", meth3 == "aria2.tellActive",
+        "found in %s status=%s" % (meth3, (it3 or {}).get("status")))
+    rpc("aria2.remove", [(it3 or {}).get("gid")])
+    rpc("aria2.removeDownloadResult", [(it3 or {}).get("gid")])
+    # the explicit exception still starts at once
+    pgn.evaluate("document.querySelector('#btnAdd').click()")
+    pgn.wait_for_selector("#addUrl", state="visible", timeout=10000)
+    pgn.fill("#addUrl", "https://proof.ovh.net/files/1Mb.dat")
+    pgn.fill("#addName", "ui-now.bin")
+    pgn.evaluate("document.querySelector('#btnStartAdd').click()")
+    time.sleep(5)
+    meth4, it4 = find_by_name("ui-now.bin")
+    rec("Download now still starts at once, because he pressed it",
+        meth4 == "aria2.tellActive", "found in %s status=%s" % (meth4, (it4 or {}).get("status")))
+    rpc("aria2.remove", [(it4 or {}).get("gid")])
+    rpc("aria2.removeDownloadResult", [(it4 or {}).get("gid")])
+    pgn.close()
+
     bg = open(os.path.join(D, "extension-chrome", "background.js"), encoding="utf-8").read()
     rec("the video button opens the add dialog instead of starting silently",
         "openAddDialog(item.url" in bg and "startVideo(item.url" not in bg, "")
