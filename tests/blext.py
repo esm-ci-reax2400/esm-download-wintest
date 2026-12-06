@@ -207,7 +207,7 @@ with sync_playwright() as pw:
           const host = [...document.documentElement.children].find(e => e.shadowRoot && e.shadowRoot.querySelector('#go'));
           return host ? host.shadowRoot.querySelector('#go').textContent : '';
         }""")
-        rec("panel shows the extension version", "1.7.1" in ver, ver[:60])
+        rec("panel shows the extension version", "1.7.2" in ver, ver[:60])
         rec("a check that never clears is reported as a check",
             "فحص متصفح" in status or "فحص" in status, status[:300])
         rec("the panel never calls a browser check 'no links found'",
