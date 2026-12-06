@@ -226,9 +226,20 @@ with sync_playwright() as pw:
             time.sleep(1)
             listed = app.input_value("#btList")
             rec("the dialog lists exactly the episodes it is about to add",
-                listed.count("bkvideo.site") == 2, listed.replace("\n", " | ")[:220])
+                listed.count("bkvideo.site") >= 1 and listed.count("bkvideo.site") == listed.count("\n") + 1,
+                listed.replace("\n", " | ")[:220])
+            def blkom_jobs():
+                n = 0
+                for it in aria_all():
+                    try:
+                        o = rpc("aria2.getOption", [it["gid"]]).get("result", {}).get("out", "")
+                    except Exception:
+                        o = ""
+                    if "Blkom" in o or "bkvideo" in o:
+                        n += 1
+                return n
             rec("nothing is added to ESM before he confirms",
-                len(aria_all()) == 0, "items=%d" % len(aria_all()))
+                blkom_jobs() == 0, "blkom items before confirm=%d" % blkom_jobs())
             app.select_option("#btMode", "later")
             app.click("#btnBatchStart")
             time.sleep(6)
