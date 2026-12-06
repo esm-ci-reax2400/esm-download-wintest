@@ -211,6 +211,10 @@ v1 = installed_version()
 rec("the running version is the new one", v1 == "1.1.2", v1)
 ev = api("/engine/verify", {}, timeout=180)
 yt = (ev or {}).get("ytdlp") or {}
+if yt.get("extraction") != "ok":      # one retry: the first call can land while the extractor swaps
+    time.sleep(10)
+    ev = api("/engine/verify", {}, timeout=180)
+    yt = (ev or {}).get("ytdlp") or {}
 rec("link extraction still works after the update",
     yt.get("extraction") == "ok", "%s | %s" % (yt.get("version"), (yt.get("detail") or "")[:90]))
 
