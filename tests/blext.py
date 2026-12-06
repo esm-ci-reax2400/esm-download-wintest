@@ -230,13 +230,15 @@ with sync_playwright() as pw:
                 listed.count("bkvideo.site") >= 1 and listed.count("bkvideo.site") == listed.count("\n") + 1,
                 listed.replace("\n", " | ")[:220])
             def blkom_jobs():
+                # only this fixture's episodes: an earlier test in the same run adds
+                # its own jobs named "[Blkom.com] Test Ep...", which are not this batch
                 n = 0
                 for it in aria_all():
                     try:
                         o = rpc("aria2.getOption", [it["gid"]]).get("result", {}).get("out", "")
                     except Exception:
                         o = ""
-                    if "Blkom" in o or "bkvideo" in o:
+                    if "Tantei" in o:
                         n += 1
                 return n
             rec("nothing is added to ESM before he confirms",
