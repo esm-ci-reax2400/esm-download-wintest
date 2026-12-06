@@ -2,7 +2,7 @@
   "version": "1.1.2",
   "ext": "1.7.1",
   "url": "https://raw.githubusercontent.com/esm-ci-reax2400/esm-download-wintest/main/ESM-Download-Setup.exe",
-  "sha256": "bbdae422b0ec5141297e1f9d989680e077aec61a6a333506f45dda5168fa9a1c",
+  "sha256": "424929e9206477109b1a42b272dea8285b096178ffc4e04e6bf28eed1616a78c",
   "notes": [
     "مفيش حاجة بتبدأ لوحدها: أي إضافة بتستنى في قائمة الانتظار لحد ما تضغط Start queue أو Resume - إلا لو اخترت Download now بنفسك",
     "قائمة الحلقات أو الروابط بتظهر في نافذة واحدة فيها القائمة ومكان الحفظ واختيار (حمّل دلوقتي / استنى)، ومفيش حاجة بتتضاف قبل ما تأكد",
