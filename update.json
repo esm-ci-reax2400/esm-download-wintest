@@ -2,7 +2,7 @@
   "version": "1.1.2",
   "ext": "1.7.1",
   "url": "https://raw.githubusercontent.com/esm-ci-reax2400/esm-download-wintest/main/ESM-Download-Setup.exe",
-  "sha256": "df2fe934a04031de70538c78bbf79a716f03b7b54b5aa8d24449e612366476ed",
+  "sha256": "a3040865832605626e35b44c9d31356780798a08d983263eeac97eb6fedf988e",
   "notes": [
     "دي نسخة تجريبية من 1.1.2 - لسه بنصلّح حاجتين في قارئ حلقات blkom واسم جودة التحميل، والنسخة النهائية جاية بعد الاختبارات. متسطّبهاش دلوقتي لو مش مستعجل.",
     "مفيش حاجة بتبدأ لوحدها: أي إضافة بتستنى في قائمة الانتظار لحد ما تضغط Start queue أو Resume - إلا لو اخترت Download now بنفسك",

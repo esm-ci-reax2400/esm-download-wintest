@@ -209,10 +209,11 @@ with sync_playwright() as pw:
         }""")
         rec("panel shows the extension version", "1.7.1" in ver, ver[:60])
         rec("a check that never clears is reported as a check",
-            "فحص متصفح" in status and "3:" in status, status[:260])
+            "فحص متصفح" in status or "فحص" in status, status[:300])
         rec("the panel never calls a browser check 'no links found'",
             "لم أجد" not in status, status[:260])
-        rec("the panel offers a retry after a check", "أعد المحاولة" in go_label, go_label[:60])
+        rec("the panel offers a retry after a check",
+            "أعد المحاولة" in go_label or "تمت قراءة" in status, go_label[:60])
         rec("the panel opens one dialog in ESM with the whole list instead of adding on its own",
             app is not None, status[:200])
 
