@@ -394,6 +394,76 @@ with sync_playwright() as pw:
     pgs.evaluate("() => { localStorage.removeItem('esmSort'); }")
     pgs.close()
 
+    # --- clear completed, and the Delete key (both reported broken on the installed build) ---
+    tb = os.path.join(T, "clear"); os.makedirs(tb, exist_ok=True)
+    gA = rpc("aria2.addUri", [["https://proof.ovh.net/files/1Mb.dat"],
+                              {"dir": tb, "out": "clear-done.bin"}])["result"]
+    for _ in range(40):
+        time.sleep(1)
+        if rpc("aria2.tellStatus", [gA, ["status"]])["result"]["status"] in ("complete", "error"):
+            break
+    # a finished video job through the helper: this is the row that used to survive
+    # the clear, because the app sent an empty job id and never checked the answer
+    jv = call("POST", "/download", {"url": "https://video.blender.org/w/4f9qYWd4X5gE1Ffr2knZGL",
+                                    "format": "bv*[height<=360]+ba/b[height<=360]/w", "dir": tb, "start": "now"})
+    jobv = jv.get("job") or ""
+    for _ in range(150):
+        time.sleep(2)
+        jobs = call("GET", "/download/jobs").get("jobs", [])
+        if next((x.get("status") for x in jobs if x.get("job") == jobv), "") in ("finished", "error", "cancelled"):
+            break
+
+    pgc = br.new_page(viewport={"width": 1440, "height": 900})
+    seen = []
+    pgc.on("dialog", lambda d: (seen.append(d.message), d.accept()))
+    pgc.goto(H, wait_until="load")
+    pgc.wait_for_selector("#btnSettings", timeout=20000)
+    time.sleep(4)
+    rows = lambda: "\n".join(pgc.eval_on_selector_all("#rows tr", "els => els.map(e => e.innerText)"))
+    before = rows()
+    pgc.evaluate("() => document.querySelector('#btnClearDone').click()")
+    time.sleep(1)
+    cnt = pgc.inner_text("#clrCount")
+    import re as _re
+    _n = int((_re.search(r"(\d+)", cnt) or [0, "0"])[1])
+    rec("the finished download and the finished video job are both offered for clearing",
+        "clear-done.bin" in before and _n >= 2, cnt + " | " + before.replace("\n", " | ")[:180])
+    pgc.evaluate("() => document.querySelector('#btnClearGo').click()")
+    time.sleep(8)
+    after = rows()
+    rec("clear completed takes the finished rows out of the list",
+        "clear-done.bin" not in after, cnt + " | " + after.replace("\n", " | ")[:200])
+    stopped = rpc("aria2.tellStopped", [0, 200]).get("result") or []
+    rec("clear completed removes the finished engine job, not only the row",
+        all(x.get("gid") != gA for x in stopped), "still in the engine" if any(x.get("gid") == gA for x in stopped) else "")
+    jobs2 = call("GET", "/download/jobs").get("jobs", [])
+    rec("clear completed removes a finished video job too (the row that used to stay)",
+        bool(jobv) and all(x.get("job") != jobv for x in jobs2),
+        "job=%s left=%s" % (jobv, [x.get("job") for x in jobs2])[:140])
+
+    # the Delete key on a multi-selection
+    gD1 = rpc("aria2.addUri", [["https://proof.ovh.net/files/1Mb.dat"],
+                               {"dir": tb, "out": "del-one.bin", "pause": "true"}])["result"]
+    gD2 = rpc("aria2.addUri", [["https://proof.ovh.net/files/1Mb.dat"],
+                               {"dir": tb, "out": "del-two.bin", "pause": "true"}])["result"]
+    time.sleep(3)
+    pgc.evaluate("() => engineTick()")
+    time.sleep(2)
+    pgc.click("#rows tr")
+    pgc.keyboard.press("Control+a")
+    time.sleep(1)
+    selected = pgc.eval_on_selector_all("#rows tr.selected", "e => e.length")
+    pgc.keyboard.press("Delete")
+    time.sleep(6)
+    gids = [x.get("gid") for x in (rpc("aria2.tellActive", []).get("result") or [])
+            + (rpc("aria2.tellWaiting", [0, 200]).get("result") or [])]
+    rec("Ctrl+A selects the rows and Delete asks first", selected >= 2 and any("Remove" in m for m in seen),
+        "selected=%d dialogs=%s" % (selected, [m[:40] for m in seen])[:180])
+    rec("Delete removes the selected downloads from the engine",
+        gD1 not in gids and gD2 not in gids, "left=%s" % (gids,)[:160])
+    pgc.screenshot(path=os.path.join(OUT, "ui-after-clear.png"))
+    pgc.close()
+
     bg = open(os.path.join(D, "extension-chrome", "background.js"), encoding="utf-8").read()
     rec("the video button opens the add dialog instead of starting silently",
         "openAddDialog(item.url" in bg and "startVideo(item.url" not in bg, "")

@@ -19,8 +19,8 @@ import hashlib, json, os, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 REPO = os.getcwd()
-OLD = os.path.join(REPO, "ESM-Download-Setup-1.1.0.exe")
-NEW = os.path.join(REPO, "ESM-Download-Setup-1.1.1.exe")
+OLD = os.path.join(REPO, "ESM-Download-Setup-1.1.1.exe")
+NEW = os.path.join(REPO, "ESM-Download-Setup-1.1.2.exe")
 INST = os.path.join(os.environ["LOCALAPPDATA"], "ESM-Download")
 H = "http://127.0.0.1:6801"
 OUT = os.path.join(REPO, "out")
@@ -43,7 +43,7 @@ def sha(path):
 
 NEW_SHA = sha(NEW)
 OLD_SHA = sha(OLD)
-STATE = {"sha": NEW_SHA, "version": "1.1.1"}
+STATE = {"sha": NEW_SHA, "version": "1.1.2"}
 HITS = {"exe": 0}
 PORT = 8091
 
