@@ -14,7 +14,8 @@ T = os.path.join(os.environ.get("RUNNER_TEMP", "C:\\Temp"), "esm yt")
 os.makedirs(T, exist_ok=True)
 
 def run(name, url, cookie, referer="", wait=240):
-    j = call("POST", "/download", {"url": url, "format": "best", "dir": T, "cookie": cookie, "referer": referer})
+    # nothing starts by itself any more: this asks for "download now" the way the app does
+    j = call("POST", "/download", {"url": url, "format": "best", "dir": T, "cookie": cookie, "referer": referer, "start": "now"})
     job = j["job"]; t0 = time.time(); st = {}
     while time.time() - t0 < wait:
         time.sleep(3)

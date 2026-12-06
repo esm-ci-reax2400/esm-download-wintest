@@ -234,11 +234,11 @@ with sync_playwright() as pw:
     pgd.evaluate("() => document.getElementById('addUrl').dispatchEvent(new Event('input',{bubbles:true}))")
     pgd.evaluate("async () => { if (typeof refreshAddSize === 'function') await refreshAddSize(); }")
     time.sleep(2)
-    info = pgd.evaluate("() => ({size: document.getElementById('addSize').value, type: document.getElementById('addType').value, name: document.getElementById('addName').value, later: !!document.getElementById('btnLaterAdd'), change: !!document.getElementById('btnChangeDir')})")
+    info = pgd.evaluate("() => ({size: document.getElementById('addSize').value, type: document.getElementById('addType').value, name: document.getElementById('addName').value, later: !!document.getElementById('btnAddToList'), change: !!document.getElementById('btnChangeDir')})")
     rec("add dialog shows name, size and type",
         ("MB" in info["size"] or "KB" in info["size"]) and info["type"] not in ("-", "") and info["name"].endswith(".dat"),
         json.dumps(info)[:170])
-    rec("add dialog has Start, Download Later and Change folder",
+    rec("add dialog has Start, the waiting list button and Change folder",
         info["later"] and info["change"], json.dumps(info)[:120])
 
     pgd.evaluate("document.querySelector('#btnChangeDir').click()")
@@ -254,12 +254,12 @@ with sync_playwright() as pw:
     rec("the chosen folder goes into Save to", bool(chosen), chosen[:80])
     pgd.screenshot(path=os.path.join(OUT, "ui-add-dialog.png"))
 
-    pgd.evaluate("document.querySelector('#btnLaterAdd').click()")
+    pgd.evaluate("document.querySelector('#btnAddToList').click()")
     time.sleep(4)
     wait_txt = pgd.inner_text("#cWait")
     rows = pgd.evaluate("() => [...document.querySelectorAll('#rows tr')].map(r=>r.innerText)")
     queued = [r for r in rows if "Queued" in r]
-    rec("Download Later leaves the row in Queued", len(queued) >= 1,
+    rec("Add to the waiting list leaves the row in Queued", len(queued) >= 1,
         (wait_txt + " | " + (queued[0][:120] if queued else "no queued row")))
     pgd.screenshot(path=os.path.join(OUT, "ui-queued.png"))
     pgd.close()
