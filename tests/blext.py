@@ -183,6 +183,19 @@ with sync_playwright() as pw:
                 if "#batch=" in cand.url:
                     app = cand
                     break
+            if app is None:
+                # the panel now asks the helper to open the small add window; the
+                # helper reports the exact address it opened, so the dialog can be
+                # checked here even though it lives in another browser profile
+                try:
+                    last = json.loads(urllib.request.urlopen(
+                        urllib.request.Request(H + "/popup/last", headers={"X-ESM-Token": sec}),
+                        timeout=10).read().decode() or "{}")
+                    if last.get("url") and "#batch=" in last["url"]:
+                        app = ctx.new_page()
+                        app.goto(last["url"], wait_until="load")
+                except Exception:
+                    app = None
             if app or "لم أجد" in status or "تعذر" in status:
                 break
         pg.screenshot(path=os.path.join(OUT, "blext-panel.png"))
