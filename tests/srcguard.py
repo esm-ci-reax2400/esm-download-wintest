@@ -47,9 +47,11 @@ rec("the helper calls the engine's add only from inside add_download",
     "%d add call(s) at %s" % (len(adds), adds))
 rec("the net under that door is still in aria()", "params = _guard_add(method, params)" in H)
 audit = section(H, "def audit_session_paths", "def audit_loop")
-rec("the audit never adds a download back", audit and "add_download(" not in audit)
+rec("the audit stops and reports: it never re-adds a download", audit and "add_download(" not in audit)
 rec("the audit never moves a file: it has no copy or rename in it",
     audit and "shutil." not in audit and "os.replace" not in audit)
+rec("the stop is logged before it acts",
+    bool(audit) and "forceRemove" in audit and audit.find("dl_log") < audit.find("forceRemove"))
 rec("the audit walks more than one page", "_audit_queue" in H and "AUDIT_MAX" in H)
 rec("the audit loop waits for the engine and retries a failed pass sooner",
     "_engine_answers" in section(H, "def audit_loop", "\ndef engine_loop") and
@@ -77,8 +79,13 @@ if NSI:
         "$$_.ExecutablePath" in NSI and "_.ExecutablePath" not in NSI.replace("$$_", ""))
     rec("both the install and the uninstall stop a running copy",
         NSI.count("Stop-Process") >= 2, "%d Stop-Process lines" % NSI.count("Stop-Process"))
-    rec("only processes under $INSTDIR are stopped, never every python.exe",
-        "ExecutablePath -like" in NSI and "/IM python.exe" not in NSI)
+    code = "\n".join(l for l in NSI.splitlines() if not l.strip().startswith(";"))
+    rec("no process is stopped by image name anywhere in the installer",
+        "/IM " not in code, "image-name kills: %d" % code.count("/IM "))
+    rec("the process path is compared with a separator, not a wildcard prefix",
+        "[char]92" in NSI and '-like \"$INSTDIR*' not in NSI)
+    rec("the comparison is an exact path or a path under $INSTDIR",
+        ".StartsWith($$r + [char]92)" in NSI)
 else:
     rec("installer/esm-setup.nsi is in the checkout", False, "not found from " + os.getcwd())
 

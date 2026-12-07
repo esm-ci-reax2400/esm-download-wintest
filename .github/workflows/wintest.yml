@@ -21,6 +21,14 @@ jobs:
           if (!(Test-Path "$dir\ESM-Download.exe")) { throw "launcher missing" }
           Get-ChildItem "$env:USERPROFILE\Desktop" -Filter *.lnk | Select-Object Name
           Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ESM-Download" | Format-List DisplayName,Publisher,UninstallString
+      - name: A queue file that cannot be cleaned is not handed to the engine
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          python tests/sessionfail.py > out\sessionfail.log 2>&1
+          $sf = $LASTEXITCODE
+          Get-Content out\sessionfail.log | Write-Host
+          if ($sf -ne 0) { throw "tests/sessionfail.py failed (exit $sf) - see out\sessionfail.log" }
       - name: Launch app and run feature tests
         shell: pwsh
         run: |

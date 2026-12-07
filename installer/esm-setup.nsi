@@ -26,8 +26,12 @@ Section "ESM Download" SecMain
   ; from THIS install folder are stopped: a wildcard over every python.exe on the PC would kill
   ; work that has nothing to do with ESM. ESM-Download.exe is stopped by name as well, because
   ; that name is this program's alone.
-  nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -like \"$INSTDIR*\" } | ForEach-Object { try { Stop-Process -Id $$_.ProcessId -Force -ErrorAction Stop } catch {} }"'
-  nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /F /IM ESM-Download.exe'
+  ; Only a process whose executable path IS $INSTDIR\... is stopped. The path is compared
+  ; with a separator, so a sibling folder like "ESM-Download2" cannot match "ESM-Download",
+  ; and nothing is killed by image name: taskkill /IM ESM-Download.exe would stop a copy of
+  ; the program installed anywhere else on this PC, or a file someone else happened to name
+  ; that way. [char]92 is the separator, written that way so no quoting can eat it.
+  nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "$$r = (\"$INSTDIR\").TrimEnd([char]92); Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -and ([string]$$_.ExecutablePath -eq $$r -or ([string]$$_.ExecutablePath).StartsWith($$r + [char]92)) } | ForEach-Object { try { Stop-Process -Id $$_.ProcessId -Force -ErrorAction Stop } catch {} }"'
   Sleep 2500
 
   SetOutPath "$INSTDIR"
@@ -81,8 +85,12 @@ Section "Uninstall"
   ; from THIS install folder are stopped: a wildcard over every python.exe on the PC would kill
   ; work that has nothing to do with ESM. ESM-Download.exe is stopped by name as well, because
   ; that name is this program's alone.
-  nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -like \"$INSTDIR*\" } | ForEach-Object { try { Stop-Process -Id $$_.ProcessId -Force -ErrorAction Stop } catch {} }"'
-  nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /F /IM ESM-Download.exe'
+  ; Only a process whose executable path IS $INSTDIR\... is stopped. The path is compared
+  ; with a separator, so a sibling folder like "ESM-Download2" cannot match "ESM-Download",
+  ; and nothing is killed by image name: taskkill /IM ESM-Download.exe would stop a copy of
+  ; the program installed anywhere else on this PC, or a file someone else happened to name
+  ; that way. [char]92 is the separator, written that way so no quoting can eat it.
+  nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "$$r = (\"$INSTDIR\").TrimEnd([char]92); Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -and ([string]$$_.ExecutablePath -eq $$r -or ([string]$$_.ExecutablePath).StartsWith($$r + [char]92)) } | ForEach-Object { try { Stop-Process -Id $$_.ProcessId -Force -ErrorAction Stop } catch {} }"'
   Sleep 2500
 
   ; the uninstaller runs from a temp copy (launched without _?=), so nothing here is a
