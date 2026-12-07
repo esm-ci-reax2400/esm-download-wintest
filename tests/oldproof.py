@@ -107,6 +107,15 @@ except Exception as e:
     rec("a live job inside the declared download folder survives a session audit pass", False,
         "the check could not run on this build: %s" % str(e)[:140])
 
+# The audit check above needed T to be a download root. The plant check needs the opposite:
+# its folder has to be outside every root, or the launcher is right to keep the entry and the
+# check reports a replay that never happened (that is exactly what it did on run 47864013528:
+# baseDir was still T, so T\plant was inside a declared folder). Put the setting back first.
+try:
+    hcall("POST", "/settings", {"baseDir": _before})
+except Exception:
+    pass
+
 try:
     probes.session_plant_absent(rpc, rec, stop, start, os.path.join(D, "scripts", "sessions.txt"),
                                 os.path.join(T, "plant"), still_running=running_from_install)
