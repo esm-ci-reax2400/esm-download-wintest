@@ -6,6 +6,6 @@
   "notes": [
     "On hold: a newer build is in final testing. No update is offered and nothing should be installed or upgraded until this file names the build and its SHA-256."
   ],
-  "hold": "1.2.13 is in final testing. The version below every build on purpose, so no update is offered: the url and sha256 here are not used while the hold is on.",
+  "hold": "A newer build is in final testing. The version here is below every build on purpose, so no update is offered: the url and sha256 are not used while the hold is on.",
   "published": "2026-12-07"
 }
