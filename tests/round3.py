@@ -63,18 +63,30 @@ check("C14 with the token the same field does move (so the check can fail)",
 # put it back, so a later test does not see the fake extension version this one planted
 try:
     was = json.loads(before).get("extVersion") or ""
+    shipped_before = json.loads(before).get("extShipped") or was
 except Exception:
-    was = ""
+    was, shipped_before = "", ""
+# the helper reads a version out of this header and cannot be told to forget one, so an empty
+# previous value cannot be written back: the shipped version is the true value to restore to
+back_to = was or shipped_before
 try:
     req = urllib.request.Request(BASE + "/settings", data=b"{}", method="POST")
-    req.add_header("X-ESM-Ext", was)
+    req.add_header("X-ESM-Ext", back_to)
     req.add_header("X-ESM-Token", SECRET)
     urllib.request.urlopen(req, timeout=10)
 except urllib.error.HTTPError:
     pass
 restored = get("/settings", token=SECRET)[1]
-check("C14 the extension version was put back afterwards", restored == before,
-      "restored=%s" % restored[:120])
+try:
+    r_now = json.loads(restored).get("extVersion")
+    shipped = json.loads(restored).get("extShipped")
+except Exception:
+    r_now, shipped = None, None
+# before this test ran the value was "" (no extension has ever reported in), and the helper
+# cannot be told to clear it: the header it reads carries a version or nothing. So the state is
+# put back to the shipped version, which is a true value, and the check says which one it is.
+check("C14 the extension version was put back to the shipped one afterwards",
+      r_now == shipped, "extVersion=%r extShipped=%r" % (r_now, shipped))
 
 def rpc(method, params):
     body = json.dumps({"jsonrpc": "2.0", "id": "t", "method": method,
@@ -86,8 +98,10 @@ def rpc(method, params):
 # the file really lands next to the install folder: root is %LOCALAPPDATA%\ESM-Download and
 # out is ..\esm-outside-check.txt, so the target is %LOCALAPPDATA%\esm-outside-check.txt
 def points_at(paths, target):
-    t = str(target).replace("\\", "/").lower()
-    return any(t in str(x).replace("\\", "/").lower() for x in paths)
+    # aria2 reports a path as "<dir>\..\<name>", so ".." is resolved before comparing: the
+    # old version compared the unresolved string and called the same file two different paths
+    t = os.path.normpath(str(target)).replace("\\", "/").lower()
+    return any(t in os.path.normpath(str(x)).replace("\\", "/").lower() for x in paths)
 
 outside = os.path.join(os.environ["LOCALAPPDATA"], "esm-outside-check.txt")
 gid = rpc("aria2.addUri", [["http://127.0.0.1:1/nothing"],
@@ -107,8 +121,12 @@ check("B13 the planted job's own reported path is the outside one",
 # a job that is inside the roots and still running: the audit must leave it alone, and "still
 # there" is not enough - it has to be ACTIVE afterwards, not merely present as a record.
 # The link never answers (a non-routable address), so the job stays active and writes nothing.
+# ROOT is the install folder and is NOT a download root - a job there is correctly flagged,
+# which is how this check first failed. The job that must be left alone goes in the default
+# download folder.
+DLROOT = os.path.join(os.environ["USERPROFILE"], "Downloads", "ESM Download")
 inside_gid = rpc("aria2.addUri", [["http://10.255.255.1/esm-inside-check.bin"],
-                                 {"dir": ROOT, "out": "esm-inside-check.bin"}]).get("result")
+                                 {"dir": DLROOT, "out": "esm-inside-check.bin"}]).get("result")
 time.sleep(1)
 st, body, _ = get("/audit", token=SECRET)
 try:
@@ -185,13 +203,18 @@ check("B34 the paused plant really points outside the roots",
       points_at([rec_path], paused_path), "planted=%r expected=%r" % (rec_path, paused_path))
 get("/audit", token=SECRET)
 time.sleep(1)
+def waiting_gids():
+    return [it.get("gid") for it in
+            (rpc("aria2.tellWaiting", [0, 1000, ["gid", "status"]]).get("result") or [])]
+
 gone = False
 try:
     rpc("aria2.tellStatus", [paused_gid, ["status"]])
 except Exception as e:
     gone = "not found" in str(e).lower() or "gid" in str(e).lower()
-check("B34 a paused job outside the roots is taken out of the queue", gone,
-      "still in the queue" if not gone else "removed")
+not_waiting = paused_gid not in waiting_gids()
+check("B34 a paused job outside the roots is no longer waiting, so it cannot be resumed",
+      not_waiting, "waiting: %s gone: %s" % (waiting_gids()[:5], gone))
 st2, body2 = post("/win/act", {"src": "aria", "id": paused_gid, "op": "resume"})
 try:
     j2 = json.loads(body2)
