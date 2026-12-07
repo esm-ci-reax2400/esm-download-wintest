@@ -147,7 +147,7 @@ POST_FIELDS = {
                   "subs", "sublangs", "subonly", "clipstart", "clipend", "queue", "items",
                   "numbered", "proxy", "user", "pass"},
     "/download/action": {"job", "action"},
-    "/engine/act": {"op", "gid"},
+    "/engine/act": {"op", "gid", "uri"},
     "/win/open": {"mode", "src", "id", "minimized"},
     "/win/act": {"src", "id", "op", "value"},
     "/session": {"url", "cookies", "cookie"},

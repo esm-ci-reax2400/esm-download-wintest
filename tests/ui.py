@@ -34,6 +34,12 @@ with sync_playwright() as pw:
     br = pw.chromium.launch(channel="msedge", headless=True, args=["--no-sandbox"])
     pg = br.new_page(viewport={"width": 1440, "height": 900})
     pg.goto(H, wait_until="load")
+    # the page keeps its own folder, progress-window and limiter choices in localStorage, and
+    # not every suite opens a throwaway profile (the persistent-context ones do not). Cleared
+    # here and reloaded, so this suite starts from the app's defaults and sets what it needs.
+    pg.evaluate("() => { localStorage.removeItem('esmDir'); localStorage.removeItem('esmWinProg'); localStorage.removeItem('esmWinDone'); localStorage.removeItem('esmLimiter'); }")
+    pg.goto(H, wait_until="load")
+
     pg.wait_for_selector("#btnSettings", timeout=20000)
     time.sleep(2)
     pg.screenshot(path=os.path.join(OUT, "ui-main.png"))

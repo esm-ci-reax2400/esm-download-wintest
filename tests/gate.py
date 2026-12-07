@@ -87,7 +87,9 @@ rec("no token: POST /app/update/check did not start a check",
 c, j = call("/app/update/apply", {})
 rec("no token: POST /app/update/apply refused", c == 403, "status %s" % c)
 
-# a settings write without the token must not change anything
+# a settings write without the token must not change anything. The value is set first with
+# the token, so the check does not depend on what an earlier suite happened to leave here.
+call("/settings", {"dupPolicy": "ask"}, token=True)
 c, j = call("/settings", {"dupPolicy": "overwrite"})
 rec("no token: POST /settings refused", c == 403, "status %s" % c)
 c, j = call("/settings", token=True)

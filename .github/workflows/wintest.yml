@@ -96,6 +96,10 @@ jobs:
           $dr = $LASTEXITCODE
           Get-Content out\dlrefuse.log | Write-Host
           if ($dr -ne 0) { Add-Fail "suite tests/dlrefuse.py failed (exit $dr) - see out\dlrefuse.log" }
+          python tests/engineact.py > out\engineact.log 2>&1
+          $ea = $LASTEXITCODE
+          Get-Content out\engineact.log | Write-Host
+          if ($ea -ne 0) { Add-Fail "suite tests/engineact.py failed (exit $ea) - see out\engineact.log" }
           python tests/manifest_guard.py > out\manifest_guard.log 2>&1
           $mg = $LASTEXITCODE
           Get-Content out\manifest_guard.log | Write-Host
@@ -135,9 +139,13 @@ jobs:
         run: |
           $dir = "$env:LOCALAPPDATA\ESM-Download"
           function Add-Fail($m) { "FAIL $m" | Tee-Object -FilePath out\FAILURES.txt -Append }
-          # the file the add test downloaded into the default folder must still be there afterwards
-          $kept = ""
-          if (Test-Path "$env:RUNNER_TEMP\esm-kept-file.txt") { $kept = (Get-Content "$env:RUNNER_TEMP\esm-kept-file.txt").Trim() }
+          # this step makes its own downloaded file instead of relying on the add test's marker.
+          # That marker was guarded by if ($kept): when the add test failed, the marker was
+          # missing and the strongest assertion here skipped itself without saying anything.
+          $defaultDl = Join-Path $env:USERPROFILE "Downloads\ESM Download"
+          New-Item -ItemType Directory -Force -Path $defaultDl | Out-Null
+          $kept = Join-Path $defaultDl "esm-uninstall-kept.txt"
+          Set-Content -Path $kept -Value "this file must survive the uninstall"
           "download kept before uninstall: $kept" | Tee-Object -FilePath out\uninstall.txt
           # the app is started again and left running on purpose: the uninstaller itself has to
           # stop it. Before this, a locked exe stayed behind and the uninstall said nothing.
@@ -226,13 +234,9 @@ jobs:
             $roUser = (Test-Path "$dir\notes\deep\deeper\nested.txt") -and (Get-Item "$dir\notes\deep\deeper\nested.txt").IsReadOnly
             "the user's own read-only file survived with its bit: $roUser" | Tee-Object -FilePath out\uninstall.txt -Append
             if (!$roUser) { Add-Fail "uninstall touched the read-only bit of a file it did not write" }
-            if ($kept) {
-              $still = Test-Path $kept
-              "the downloaded file survived the uninstall: $still ($kept)" | Tee-Object -FilePath out\uninstall.txt -Append
-              if (!$still) { Add-Fail "uninstall deleted a downloaded file: $kept" }
-            } else {
-              "no kept-file marker: the add test did not reach its download" | Tee-Object -FilePath out\uninstall.txt -Append
-            }
+            $still = Test-Path $kept
+            "the downloaded file survived the uninstall: $still ($kept)" | Tee-Object -FilePath out\uninstall.txt -Append
+            if (!$still) { Add-Fail "uninstall deleted a downloaded file: $kept" }
           }
       - name: Consolidated results - every failure in one place
         if: always()
@@ -259,5 +263,77 @@ jobs:
         if: always()
         with:
           name: results
+          path: |
+            out
+  reorder:
+    # The same suites, on the same commit, in the reverse of the order the job above uses.
+    # Two green runs prove the build is deterministic, not that the suites are order-free: a
+    # leak that always happens hides the same way every run. A suite that only passes because
+    # an earlier one left a folder, a saved setting or a queue row behind fails here.
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Silent install
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "$PWD\ESM-Download-Setup.exe" -ArgumentList '/S' -Wait -PassThru
+          "installer exit code: $($p.ExitCode)"
+          if (!(Test-Path "$env:LOCALAPPDATA\ESM-Download\ESM-Download.exe")) { throw "launcher missing" }
+      - name: Launch app and run the suites in reverse order
+        if: always()
+        shell: pwsh
+        run: |
+          $dir = "$env:LOCALAPPDATA\ESM-Download"
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          function Add-Fail($m) { "FAIL $m" | Tee-Object -FilePath out\FAILURES.txt -Append }
+          Start-Process "$dir\ESM-Download.exe"
+          $ok = $false
+          for ($i=0; $i -lt 40; $i++) { Start-Sleep 1; try { $r = Invoke-RestMethod http://127.0.0.1:6801/app/version -TimeoutSec 2; $ok=$true; break } catch {} }
+          if (!$ok) { Add-Fail "the helper never answered in the reversed-order job"; throw "helper never answered" }
+          "version: $($r.version)"
+          Start-Sleep 5
+          $env:ESM_DIR = $dir; $env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"
+          python -m pip install --quiet playwright 2>&1 | Tee-Object -FilePath out\pip.log
+          # the order below is the reverse of the job above: the suites that the main job runs
+          # last run first, so whatever they used to inherit is not there
+          $suites = @('update','manga_sec','manga','blkomlive','sweep','ytsend','blext','picker','ui',
+                      'nonascii','pageadd','stagebc','secrets_dpapi','features','matrix','manifest_guard',
+                      'engineact','dlrefuse','srcguard','audit_stub','round3','launcher_ident','addpath','gate')
+          foreach ($s in $suites) {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            python "tests/$s.py" > "out\$s.log" 2>&1
+            $code = $LASTEXITCODE
+            "suite $s exit $code after $([int]$sw.Elapsed.TotalSeconds)s" | Write-Host
+            Get-Content "out\$s.log" -Encoding utf8 | Write-Host
+            "$code" | Out-File "out\$s-exit.txt"
+            if ($code -ne 0) { Add-Fail "suite tests/$s.py failed (exit $code) in the reversed order - see out\$s.log" }
+          }
+          Copy-Item "$dir\scripts\helper.log" out\helper-final.log -ErrorAction SilentlyContinue
+      - name: Consolidated results - every failure in one place
+        if: always()
+        shell: pwsh
+        run: |
+          $f = @()
+          if (Test-Path out\FAILURES.txt) { $f += Get-Content out\FAILURES.txt }
+          $f += (Get-ChildItem out\*.log -ErrorAction SilentlyContinue | ForEach-Object {
+                   $n = $_.Name
+                   Select-String -Path $_.FullName -Pattern '^FAIL ' -ErrorAction SilentlyContinue |
+                     ForEach-Object { "FAIL [$n] " + $_.Line } })
+          $bad = @()
+          Get-ChildItem out\*-exit.txt -ErrorAction SilentlyContinue | ForEach-Object {
+            $v = (Get-Content $_.FullName -Raw).Trim()
+            if ($v -match '^[0-9]+$' -and $v -ne '0') { $bad += ("{0} = {1}" -f $_.BaseName, $v) }
+          }
+          "==== CONSOLIDATED FAIL LIST (reversed order) ===="
+          if ($f.Count -eq 0) { "no failures" } else { $f | ForEach-Object { $_ } }
+          "==== suites that exited non-zero ===="
+          if ($bad.Count -eq 0) { "none" } else { $bad | ForEach-Object { $_ } }
+          "==== end of consolidated list ===="
+          if ($f.Count -gt 0 -or $bad.Count -gt 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-reversed
           path: |
             out

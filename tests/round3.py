@@ -230,5 +230,23 @@ except Exception:
     pass
 
 print("")
+# the planted job goes away with its file: a paused row pointing outside the download folders
+# is exactly what the audit exists to find, so leaving it behind makes every later suite that
+# runs the audit or counts queue entries see a plant it did not make
+for _g in (gid,):
+    try:
+        rpc("aria2.remove", [_g])
+    except Exception:
+        pass
+    try:
+        rpc("aria2.removeDownloadResult", [_g])
+    except Exception:
+        pass
+try:
+    if os.path.exists(outside):
+        os.remove(outside)
+except OSError:
+    pass
+
 print("round3: %d failed" % len(FAILED))
 sys.exit(1 if FAILED else 0)
