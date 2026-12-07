@@ -1,0 +1,33 @@
+name: path-test
+on: [workflow_dispatch]
+jobs:
+  pathtest:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Silent install
+        shell: pwsh
+        run: |
+          Start-Process -FilePath "$PWD\ESM-Download-Setup.exe" -ArgumentList '/S' -Wait
+          $dir = "$env:LOCALAPPDATA\ESM-Download"
+          if (!(Test-Path "$dir\ESM-Download.exe")) { throw "launcher missing" }
+      - name: Launch and settle the two questions
+        shell: pwsh
+        run: |
+          $dir = "$env:LOCALAPPDATA\ESM-Download"
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          Start-Process "$dir\ESM-Download.exe"
+          $ok = $false
+          for ($i=0; $i -lt 40; $i++) { Start-Sleep 1; try { $r = Invoke-RestMethod http://127.0.0.1:6801/app/version -TimeoutSec 2; $ok=$true; break } catch {} }
+          if (!$ok) { Get-Content "$dir\scripts\start.log" -ErrorAction SilentlyContinue; throw "helper never answered" }
+          "version: $($r.version)"
+          $env:ESM_DIR = $dir; $env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"
+          python tests/pathout.py 2>&1 | Tee-Object -FilePath out\pathout.log
+          "pathout done"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: path-test-out
+          path: out\
+          if-no-files-found: warn
