@@ -178,7 +178,11 @@ try:
     if appdata:
         startup = os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "Startup")
         if os.path.isdir(startup):
-            not_offered("the Startup folder is not offered", startup, "Startup folder")
+            # the reason here is the %APPDATA% one: the Startup folder lives inside it, so that
+            # rule answers first. What this checks is that the folder is not offered at all.
+            jst = dirs_of(startup)
+            rec("the Startup folder is not offered", jst.get("ok") is True and not jst.get("nonce"),
+                "why: " + str(jst.get("why") or "")[:110])
     not_offered("the program folder is not offered (an uninstall would delete it)", D,
                 "inside the program folder")
     if roots0:
