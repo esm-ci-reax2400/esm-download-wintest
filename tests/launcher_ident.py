@@ -94,6 +94,24 @@ class StaleProof(_Base):
         self.answer({"proof": sign(SECRET, "00000000000000000000000000000000")})
 
 
+class OldHelper(_Base):
+    """An ESM Download from before the nonce check: the port answers, /hello is a 404.
+
+    This is the case a person actually meets after installing over a copy that is still
+    running. It must be classified as old and told to close the old version, and it must not
+    be sent the secret on the way - it never gets the chance to prove anything."""
+    who = "old"
+
+    def do_GET(self):
+        seen[self.who].append((self.path, dict(self.headers)))
+        if self.path.startswith("/hello"):
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self.answer({"status": "idle"})
+
+
 class Real(_Base):
     """This install's own helper: the proof the launcher should accept."""
     who = "real"
@@ -112,6 +130,46 @@ for cls, label in ((Stranger, "a stranger holding the port is refused"),
     mod.UI_URL = "http://127.0.0.1:%d/" % port
     check(label, mod.helper_up(SECRET) is False, cls.__name__)
     srv.shutdown()
+
+# the old-build case, by name: refused, still recognised as something on the port, and the
+# person is shown the close-the-old-version message without the secret being sent
+so, po = serve(OldHelper)
+mod.UI_URL = "http://127.0.0.1:%d/" % po
+check("an old helper that answers 404 on /hello is refused", mod.helper_up(SECRET) is False, "OldHelper")
+check("the old helper is still recognised as something answering the port", mod.port_answers() is True)
+import ctypes
+shown = []
+_logs = []
+_real_log = mod.log
+
+
+class _FakeUser32:
+    def MessageBoxW(self, hwnd, text, title, flags):
+        shown.append(str(text))
+        return 1
+
+
+class _FakeWindll:
+    user32 = _FakeUser32()
+
+
+_real_windll = getattr(ctypes, "windll", None)
+ctypes.windll = _FakeWindll()
+patched = getattr(ctypes.windll, "user32", None) is _FakeWindll.user32
+mod.log = lambda m: _logs.append(str(m))
+try:
+    res = mod.old_version_running() if patched else None
+finally:
+    mod.log = _real_log
+    if _real_windll is not None:
+        ctypes.windll = _real_windll
+check("the launcher classifies it as an old version and says so in the log",
+      patched and res is False and any("older esm download" in l.lower() for l in _logs),
+      str(_logs)[:160] if patched else "could not replace the message box, so the call was skipped")
+check("he is shown the close-the-old-version message",
+      patched and any("older version of esm download is still running" in t.lower() for t in shown),
+      str(shown)[:160] if patched else "not checked: the message box could not be replaced")
+so.shutdown()
 
 s2, p2 = serve(Real)
 mod.UI_URL = "http://127.0.0.1:%d/" % p2
