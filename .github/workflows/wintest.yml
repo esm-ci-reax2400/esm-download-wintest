@@ -162,6 +162,15 @@ jobs:
           cmd /c mklink /J "$dir\jlink" "$jtarget" | Out-Null
           if (!(Test-Path "$dir\jlink\sentinel.txt")) { throw "could not create the junction the uninstall test needs" }
           "junction to another folder planted inside the install tree" | Tee-Object -FilePath out\uninstall.txt -Append
+          # a read-only file among the program's own files. NSIS Delete fails on a read-only
+          # file and carries on without a word, so before the fix this file survived an
+          # uninstall and nothing said so.
+          Set-ItemProperty -Path "$dir\app\index.html" -Name IsReadOnly -Value $true
+          $roBefore = (Get-Item "$dir\app\index.html").IsReadOnly
+          "read-only bit planted on the program's own app\index.html: $roBefore" | Tee-Object -FilePath out\uninstall.txt -Append
+          if (!$roBefore) { throw "could not make the program's own file read-only" }
+          # and one of the user's own files, read-only as well: it must survive, with its bit
+          Set-ItemProperty -Path "$dir\notes\deep\deeper\nested.txt" -Name IsReadOnly -Value $true
           Start-Sleep 2
           if (Test-Path "$dir\Uninstall.exe") {
             # launched plainly, NSIS copies the uninstaller to temp and runs it there, which is
@@ -200,6 +209,12 @@ jobs:
             $appGone = (-not (Test-Path "$dir\ESM-Download.exe")) -and (-not (Test-Path "$dir\app")) -and (-not (Test-Path "$dir\bin")) -and (-not (Test-Path "$dir\Uninstall.exe"))
             "the program's own files are gone: $appGone" | Tee-Object -FilePath out\uninstall.txt -Append
             if (!$appGone) { throw "uninstall left the program's own files behind" }
+            $roGone = -not (Test-Path "$dir\app\index.html")
+            "the read-only file among the program's own files is gone: $roGone" | Tee-Object -FilePath out\uninstall.txt -Append
+            if (!$roGone) { throw "uninstall left a read-only program file behind: NSIS Delete fails on a read-only file and says nothing" }
+            $roUser = (Test-Path "$dir\notes\deep\deeper\nested.txt") -and (Get-Item "$dir\notes\deep\deeper\nested.txt").IsReadOnly
+            "the user's own read-only file survived with its bit: $roUser" | Tee-Object -FilePath out\uninstall.txt -Append
+            if (!$roUser) { throw "uninstall touched the read-only bit of a file it did not write" }
             if ($kept) {
               $still = Test-Path $kept
               "the downloaded file survived the uninstall: $still ($kept)" | Tee-Object -FilePath out\uninstall.txt -Append

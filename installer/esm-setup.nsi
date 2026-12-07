@@ -99,27 +99,46 @@ Section "Uninstall"
 
   ; Files the app itself creates while it runs go first: they are the app's, not the user's,
   ; and removing them leaves a folder that held only these empty for the manifest below.
+  ; a read-only file cannot be deleted by NSIS Delete, and Delete says nothing
+  SetFileAttributes "$INSTDIR\scripts\secret.txt" NORMAL
   Delete "$INSTDIR\scripts\secret.txt"
+  SetFileAttributes "$INSTDIR\scripts\start.log" NORMAL
   Delete "$INSTDIR\scripts\start.log"
+  SetFileAttributes "$INSTDIR\scripts\aria2.log" NORMAL
   Delete "$INSTDIR\scripts\aria2.log"
+  SetFileAttributes "$INSTDIR\scripts\helper.log" NORMAL
   Delete "$INSTDIR\scripts\helper.log"
+  SetFileAttributes "$INSTDIR\scripts\sessions.txt" NORMAL
   Delete "$INSTDIR\scripts\sessions.txt"
+  SetFileAttributes "$INSTDIR\scripts\esm-jobs.json" NORMAL
   Delete "$INSTDIR\scripts\esm-jobs.json"
+  SetFileAttributes "$INSTDIR\scripts\esm-queues.json" NORMAL
   Delete "$INSTDIR\scripts\esm-queues.json"
+  SetFileAttributes "$INSTDIR\scripts\esm-settings.json" NORMAL
   Delete "$INSTDIR\scripts\esm-settings.json"
+  SetFileAttributes "$INSTDIR\scripts\esm-popup.json" NORMAL
   Delete "$INSTDIR\scripts\esm-popup.json"
   ; no wildcard and no /r here: every line names one file, and nothing the installer did not
   ; write can be caught by a pattern. The per-job scratch, the popup profile and __pycache__
   ; are no longer created inside the install folder at all (WORK_DIR, %LOCALAPPDATA%,
   ; PYTHONDONTWRITEBYTECODE), so there is nothing to sweep for.
+  SetFileAttributes "$INSTDIR\app\token.js" NORMAL
   Delete "$INSTDIR\app\token.js"
+  SetFileAttributes "$INSTDIR\extension-firefox\esm-token.js" NORMAL
   Delete "$INSTDIR\extension-firefox\esm-token.js"
+  SetFileAttributes "$INSTDIR\extension-chrome\esm-token.js" NORMAL
   Delete "$INSTDIR\extension-chrome\esm-token.js"
+  SetFileAttributes "$INSTDIR\bin\ffmpeg.exe" NORMAL
   Delete "$INSTDIR\bin\ffmpeg.exe"
+  SetFileAttributes "$INSTDIR\bin\ffprobe.exe" NORMAL
   Delete "$INSTDIR\bin\ffprobe.exe"
+  SetFileAttributes "$INSTDIR\bin\yt-dlp.exe.prev" NORMAL
   Delete "$INSTDIR\bin\yt-dlp.exe.prev"
+  SetFileAttributes "$INSTDIR\bin\aria2c.prev.exe" NORMAL
   Delete "$INSTDIR\bin\aria2c.prev.exe"
+  SetFileAttributes "$INSTDIR\bin\aria2c.next.exe" NORMAL
   Delete "$INSTDIR\bin\aria2c.next.exe"
+  SetFileAttributes "$INSTDIR\scripts\esm-downloads.log" NORMAL
   Delete "$INSTDIR\scripts\esm-downloads.log"
 
 
@@ -131,13 +150,19 @@ Section "Uninstall"
   !include "manifest.nsh"
 
   ; only removes the folder itself when it is empty
+  SetFileAttributes "$INSTDIR" NORMAL
   RMDir "$INSTDIR"
 
+  SetFileAttributes "$DESKTOP\ESM Download.lnk" NORMAL
   Delete "$DESKTOP\ESM Download.lnk"
   ; the three shortcuts the installer made, then the folder itself only if it is empty
+  SetFileAttributes "$SMPROGRAMS\ESM Download\ESM Download.lnk" NORMAL
   Delete "$SMPROGRAMS\ESM Download\ESM Download.lnk"
+  SetFileAttributes "$SMPROGRAMS\ESM Download\Install browser extension.lnk" NORMAL
   Delete "$SMPROGRAMS\ESM Download\Install browser extension.lnk"
+  SetFileAttributes "$SMPROGRAMS\ESM Download\Uninstall.lnk" NORMAL
   Delete "$SMPROGRAMS\ESM Download\Uninstall.lnk"
+  SetFileAttributes "$SMPROGRAMS\ESM Download" NORMAL
   RMDir "$SMPROGRAMS\ESM Download"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ESM-Download"
   DeleteRegKey HKCU "Software\Classes\ESM.Download.Torrent"

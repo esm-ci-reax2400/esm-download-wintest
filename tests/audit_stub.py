@@ -43,7 +43,14 @@ def fake_aria(method, params=None):
     if method == "aria2.tellWaiting":
         if params[0] == 0:
             return [{"gid": "W1", "status": "paused", "files": [{"path": os.path.join(OUT, "p.bin")}]},
-                    {"gid": "W2", "status": "waiting", "dir": OUT, "out": "q.bin", "files": []}]
+                    {"gid": "W2", "status": "waiting", "dir": OUT, "out": "q.bin", "files": []},
+                    # a paused job with three files, all outside: the case where acting per file
+                    # instead of per job would show up as three stops or three adds
+                    {"gid": "P3", "status": "paused",
+                     "files": [{"path": os.path.join(OUT, "p3a.bin"),
+                                "uris": [{"uri": "http://x/p3", "status": "used"}]},
+                               {"path": os.path.join(OUT, "p3b.bin")},
+                               {"path": os.path.join(OUT, "p3c.bin")}]}]
         return []
     if method == "aria2.tellStopped":
         if params[0] == 0:
@@ -96,6 +103,8 @@ for i, item in enumerate(order):
         idx_log = i
     if item[0] == "rpc" and item[1] == "aria2.forceRemove" and item[2] == "T1" and idx_rpc is None:
         idx_rpc = i
+rec("the stop was logged at all", idx_log is not None, "log at %s" % idx_log)
+rec("the stop was sent at all", idx_rpc is not None, "forceRemove at %s" % idx_rpc)
 rec("the stop is logged before it is sent",
     idx_log is not None and idx_rpc is not None and idx_log < idx_rpc,
     "log at %s, forceRemove at %s" % (idx_log, idx_rpc))
@@ -103,6 +112,43 @@ line = order[idx_log][1] if idx_log is not None else ""
 rec("that line carries the path", os.path.join(OUT, "f1") in line, line[:170])
 rec("that line carries the link", "http://x/t" in line, line[:170])
 rec("that line says why", "outside the download folders" in line, line[:170])
+
+# --- B34: a paused job with three files outside the roots is one job, not three ------------
+logs = [item[1] for item in order if item[0] == "log"]
+p3_lines = [l for l in logs if "p3a.bin" in l or "p3b.bin" in l or "p3c.bin" in l]
+rec("a paused job with three files outside is reported once, not once per file",
+    len(p3_lines) == 1, "%d lines: %s" % (len(p3_lines), p3_lines[:3]))
+rec("that one line says it is paused and left alone",
+    bool(p3_lines) and "paused" in p3_lines[0], p3_lines[0][:160] if p3_lines else "(no line)")
+rec("a paused job with three files outside is not stopped", "P3" not in forced, str(forced))
+
+
+def add_opts(calls_):
+    """(method, opts) for every add the code issued, in the shape aria2 takes them."""
+    out = []
+    for meth, prm in calls_:
+        if meth and meth.startswith("aria2.add"):
+            opts = prm[1] if isinstance(prm, list) and len(prm) > 1 else {}
+            out.append((meth, opts or {}))
+    return out
+
+
+def keeps_pause(calls_):
+    """True when no add is issued, or every add carries pause=true. A job that was paused must
+    never start because something put it back in the queue."""
+    return all(str(o.get("pause", "")).lower() in ("true", "1") for _, o in add_opts(calls_))
+
+
+rec("the audit issues no add for a three-file job outside the roots (not 1, not 3)",
+    len(add_opts(calls)) == 0, str(add_opts(calls))[:160])
+# the predicate above is what would catch a re-add that loses the pause flag, so it is proved
+# to fail on the shape it hunts: three adds, one per file, with no pause in the options
+per_file = [("aria2.addUri", [["http://x/p3"], {"dir": OUT, "out": "p3a.bin"}]),
+            ("aria2.addUri", [["http://x/p3"], {"dir": OUT, "out": "p3b.bin"}]),
+            ("aria2.addUri", [["http://x/p3"], {"dir": OUT, "out": "p3c.bin"}])]
+one_paused = [("aria2.addUri", [["http://x/p3"], {"dir": OUT, "out": "p3a.bin", "pause": "true"}])]
+rec("the pause check can fail: three adds with no pause are rejected", keeps_pause(per_file) is False)
+rec("the pause check can pass: one add that keeps pause is accepted", keeps_pause(one_paused) is True)
 
 shutil.rmtree(tmp, ignore_errors=True)
 print("\n%d failed of %d" % (sum(1 for r in res if not r), len(res)), flush=True)

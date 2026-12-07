@@ -16,7 +16,11 @@ import tempfile
 import time
 
 D = os.environ.get("ESM_DIR") or os.path.join(os.environ["LOCALAPPDATA"], "ESM-Download")
-PY_EXE = os.path.join(D, "bin", "python", "python.exe")
+# a decoy built from the installed python is a copy of python.exe without python312.dll and the
+# standard library beside it: it can die in the first second, and "still alive" is then true of
+# a process that never ran. cmd.exe is one self-contained file, and `ping` keeps it alive
+# without needing a console on stdin the way `timeout` does.
+CMD = os.path.join(os.environ.get("SystemRoot") or "C:\\Windows", "System32", "cmd.exe")
 INSTALLER = os.path.join(os.getcwd(), "ESM-Download-Setup.exe")
 res = []
 
@@ -47,8 +51,8 @@ def under(folder, rows):
             if p and os.path.normcase(os.path.abspath(p)).startswith(f)]
 
 
-if not os.path.isfile(PY_EXE):
-    rec("the installed python is there to build a decoy from", False, PY_EXE)
+if not os.path.isfile(CMD):
+    rec("cmd.exe is there to build a decoy from", False, CMD)
     sys.exit(1)
 if not os.path.isfile(INSTALLER):
     rec("the installer is in the checkout", False, INSTALLER)
@@ -58,10 +62,24 @@ decoy_dir = os.path.join(tempfile.gettempdir(), "esm-decoy")
 shutil.rmtree(decoy_dir, ignore_errors=True)
 os.makedirs(decoy_dir, exist_ok=True)
 decoy_exe = os.path.join(decoy_dir, "ESM-Download.exe")
-shutil.copy2(PY_EXE, decoy_exe)
-decoy = subprocess.Popen([decoy_exe, "-c", "import time; time.sleep(300)"])
+shutil.copy2(CMD, decoy_exe)
+decoy = subprocess.Popen([decoy_exe, "/c", "ping", "-n", "900", "127.0.0.1"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(3)
-rec("the decoy is running", decoy.poll() is None, "pid %s" % decoy.pid)
+
+
+def decoy_seen():
+    """The decoy's own pid, still there, with the decoy's own path. poll() alone says the
+    process object has not reaped a child; this says Windows still has that process."""
+    rows = [pid for pid, path in procs()
+            if pid == decoy.pid and os.path.normcase(os.path.abspath(path)) ==
+            os.path.normcase(os.path.abspath(decoy_exe))]
+    return rows
+
+
+rec("the decoy is running, with the name and the pid it was started with",
+    decoy.poll() is None and decoy_seen() == [decoy.pid],
+    "pid %s, seen %s, poll %s" % (decoy.pid, decoy_seen(), decoy.poll()))
 
 # the real copy, started the way a user starts it
 real = subprocess.Popen([os.path.join(D, "ESM-Download.exe"), "--minimized"])
@@ -73,11 +91,14 @@ run = subprocess.run([INSTALLER, "/S"], capture_output=True, text=True)
 rec("the installer ran silently", run.returncode == 0, "exit %s" % run.returncode)
 time.sleep(5)
 
-alive = decoy.poll() is None
-rec("the decoy with the same name outside the install folder is still alive", alive,
-    "exit code %s" % decoy.poll())
+alive = decoy.poll() is None and decoy_seen() == [decoy.pid]
+rec("the decoy with the same name outside the install folder is still alive, same pid", alive,
+    "pid %s, seen %s, poll %s" % (decoy.pid, decoy_seen(), decoy.poll()))
 real_after = under(D, procs())
 rec("nothing from the install folder is still running", not real_after, str(real_after[:6]))
+rec("the copy under the install folder was running before the installer and is gone after",
+    bool(real_before) and not real_after,
+    "before: %s after: %s" % (str(real_before[:2]), str(real_after[:2])))
 
 try:
     decoy.kill()

@@ -1,8 +1,11 @@
 """B21: the launcher must never hand the secret to whatever holds port 6801.
 
-Two fake servers: one that answers 200 to everything (a stranger squatting the port) and
-one that signs the nonce the way the real helper does. The launcher must refuse the first
-and accept the second, and must not send the secret to either.
+Five fake servers. Two nonces prove the launcher generates random numbers; they prove nothing
+about whether it checks a proof, so the servers that matter are the near misses: one that
+answers /ffmpeg/status 200 and signs the nonce with the wrong key, one that echoes the nonce
+back as the proof, and one that answers with a correctly formed proof for a nonce it was not
+asked about. The launcher must refuse all four strangers and accept only this install's own
+helper, and must never send the secret to any of them.
 """
 import importlib.util, os, sys, threading, hmac, hashlib, json, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,30 +29,89 @@ def serve(handler_cls):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, srv.server_address[1]
 
-seen = {"stranger": [], "real": []}
+seen = {"stranger": [], "real": [], "wrongkey": [], "echo": [], "stale": []}
 
-class Stranger(BaseHTTPRequestHandler):
+
+def sign(key, nonce):
+    return hmac.new(key.encode(), nonce.encode(), hashlib.sha256).hexdigest()
+
+
+class _Base(BaseHTTPRequestHandler):
+    who = ""
+
     def log_message(self, *a): pass
-    def do_GET(self):
-        seen["stranger"].append((self.path, dict(self.headers)))
-        body = json.dumps({"proof": "0" * 64}).encode()
-        self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers()
+
+    def nonce(self):
+        return (parse_qs(urlparse(self.path).query).get("n") or [""])[0]
+
+    def answer(self, obj):
+        body = json.dumps(obj).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
         self.wfile.write(body)
 
-class Real(BaseHTTPRequestHandler):
-    def log_message(self, *a): pass
-    def do_GET(self):
-        seen["real"].append((self.path, dict(self.headers)))
-        q = parse_qs(urlparse(self.path).query)
-        n = (q.get("n") or [""])[0]
-        body = json.dumps({"proof": hmac.new(SECRET.encode(), n.encode(), hashlib.sha256).hexdigest()}).encode()
-        self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers()
-        self.wfile.write(body)
 
-s1, p1 = serve(Stranger)
-mod.UI_URL = "http://127.0.0.1:%d/" % p1
-check("a stranger holding the port is refused", mod.helper_up(SECRET) is False)
-s1.shutdown()
+class Stranger(_Base):
+    """A stranger squatting the port: 200 to everything, a proof-shaped string, no secret."""
+    who = "stranger"
+
+    def do_GET(self):
+        seen[self.who].append((self.path, dict(self.headers)))
+        self.answer({"proof": "0" * 64})
+
+
+class WrongKey(_Base):
+    """Answers /ffmpeg/status 200 and a correctly formed proof, computed with another key."""
+    who = "wrongkey"
+
+    def do_GET(self):
+        seen[self.who].append((self.path, dict(self.headers)))
+        if self.path.startswith("/ffmpeg/status"):
+            return self.answer({"status": "idle"})
+        self.answer({"proof": sign("not-this-installs-secret", self.nonce())})
+
+
+class EchoNonce(_Base):
+    """Answers /ffmpeg/status 200 and hands the nonce back as if it were a proof."""
+    who = "echo"
+
+    def do_GET(self):
+        seen[self.who].append((self.path, dict(self.headers)))
+        if self.path.startswith("/ffmpeg/status"):
+            return self.answer({"status": "idle"})
+        self.answer({"proof": self.nonce()})
+
+
+class StaleProof(_Base):
+    """Answers /ffmpeg/status 200 and a valid proof for a nonce that was never asked for."""
+    who = "stale"
+
+    def do_GET(self):
+        seen[self.who].append((self.path, dict(self.headers)))
+        if self.path.startswith("/ffmpeg/status"):
+            return self.answer({"status": "idle"})
+        self.answer({"proof": sign(SECRET, "00000000000000000000000000000000")})
+
+
+class Real(_Base):
+    """This install's own helper: the proof the launcher should accept."""
+    who = "real"
+
+    def do_GET(self):
+        seen[self.who].append((self.path, dict(self.headers)))
+        if self.path.startswith("/ffmpeg/status"):
+            return self.answer({"status": "idle"})
+        self.answer({"proof": sign(SECRET, self.nonce())})
+
+for cls, label in ((Stranger, "a stranger holding the port is refused"),
+                   (WrongKey, "a server that signs the nonce with the wrong key is refused"),
+                   (EchoNonce, "a server that echoes the nonce back as the proof is refused"),
+                   (StaleProof, "a server with a valid proof for another nonce is refused")):
+    srv, port = serve(cls)
+    mod.UI_URL = "http://127.0.0.1:%d/" % port
+    check(label, mod.helper_up(SECRET) is False, cls.__name__)
+    srv.shutdown()
 
 s2, p2 = serve(Real)
 mod.UI_URL = "http://127.0.0.1:%d/" % p2
@@ -60,7 +122,7 @@ check("a wrong secret is refused", mod.helper_ident("not-the-secret") is False)
 s2.shutdown()
 
 sent = json.dumps(seen)
-check("the secret never travelled to either server", SECRET not in sent)
+check("the secret never travelled to any of the servers", SECRET not in sent)
 # one call makes this a set of one, which is always true. Two calls with the same secret
 # must produce two different nonces, so the count is compared against the number of calls.
 real_calls = seen["real"]

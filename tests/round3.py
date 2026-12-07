@@ -104,6 +104,11 @@ except Exception as e:
 check("B13 the planted job's own reported path is the outside one",
       points_at([planted], outside),
       "planted=%r expected=%r" % (planted, outside))
+# a job that is inside the roots and still running: the audit must leave it alone, and "still
+# there" is not enough - it has to be ACTIVE afterwards, not merely present as a record.
+# The link never answers (a non-routable address), so the job stays active and writes nothing.
+inside_gid = rpc("aria2.addUri", [["http://10.255.255.1/esm-inside-check.bin"],
+                                 {"dir": ROOT, "out": "esm-inside-check.bin"}]).get("result")
 time.sleep(1)
 st, body, _ = get("/audit", token=SECRET)
 try:
@@ -114,11 +119,13 @@ check("B13 the audit reports what it checked", isinstance(audit.get("checked"), 
       "checked=%s probe=%s moved=%s roots=%s paths=%s flagged=%s errors=%s"
       % (audit.get("checked"), audit.get("probe"), audit.get("moved"), audit.get("roots"),
          audit.get("paths"), audit.get("flagged"), audit.get("errors")))
-# the property that matters is that no queue entry still points outside the roots
+# the property that matters is that no live queue entry still points outside the roots.
+# tellStopped is deliberately left out: a paused or stopped job keeps the same path in its
+# record after the audit stops it, so including it would assert something that is not true by
+# design rather than something that is wrong.
 live = []
 for method, args in (("aria2.tellActive", [["files"]]),
-                     ("aria2.tellWaiting", [0, 1000, ["files"]]),
-                     ("aria2.tellStopped", [0, 1000, ["files"]])):
+                     ("aria2.tellWaiting", [0, 1000, ["files"]])):
     try:
         for it in (rpc(method, args).get("result") or []):
             for f in (it.get("files") or []):
@@ -130,9 +137,26 @@ for method, args in (("aria2.tellActive", [["files"]]),
 # a check that cannot fail is not a check: this one is proved to detect the very path it hunts
 check("B13 the matcher can fail (negative control)",
       points_at([outside], outside) is True and points_at(["C:/elsewhere/x.txt"], outside) is False)
-check("B13 no queue entry still points outside the download folders",
+check("B13 no live queue entry still points outside the download folders",
       points_at(live, outside) is False, "outside=%s live=%s" % (outside, live[:6]))
-check("B13 nothing was written outside the download folders", not os.path.exists(outside), outside)
+# the audit has to have seen it: a clean queue alone would also be true if the plant never
+# reached the engine, so the report is asserted to name the path it stopped
+flagged = audit.get("flagged") or []
+check("B13 the audit names the path it flagged", points_at(flagged, outside),
+      "flagged=%s" % (flagged[:4],))
+active = [it.get("gid") for it in (rpc("aria2.tellActive", [["gid"]]).get("result") or [])]
+check("B13 a job inside the roots is still ACTIVE after the audit",
+      inside_gid in active, "inside gid %r active %r" % (inside_gid, active[:6]))
+
+# leave the queue as it was found: the stopped record and the inside job go
+for g in (gid, inside_gid):
+    if not g:
+        continue
+    for method in ("aria2.forceRemove", "aria2.removeDownloadResult"):
+        try:
+            rpc(method, [g])
+        except Exception:
+            pass
 
 print("")
 print("round3: %d failed" % len(FAILED))

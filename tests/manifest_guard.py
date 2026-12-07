@@ -62,9 +62,23 @@ if rc == 0:
     baseline = open(out, "rb").read()
     text = baseline.decode("utf-8")
     lines = [l for l in text.splitlines() if l.strip() and not l.startswith(";")]
-    check("every generated line is a Delete or a plain RMDir",
-          all(l.startswith('Delete "$INSTDIR\\') or l.startswith('RMDir "$INSTDIR\\') for l in lines),
+    check("every generated line is a Delete, a plain RMDir, or the attribute clear that goes "
+          "with one",
+          all(l.startswith('Delete "$INSTDIR\\') or l.startswith('RMDir "$INSTDIR\\')
+              or l.startswith('SetFileAttributes "$INSTDIR\\') for l in lines),
           "%d lines" % len(lines))
+    # NSIS Delete fails on a read-only file and says nothing, so every delete needs the bit
+    # cleared first, on that exact path
+    pairs = [(lines[i], lines[i + 1]) for i in range(len(lines) - 1)]
+    cleared = [d for a_, d in pairs
+               if a_.startswith('SetFileAttributes "') and a_.endswith('" NORMAL')
+               and d.startswith(('Delete "', 'RMDir "'))
+               and a_.split('"')[1] == d.split('"')[1]]
+    deletes_and_rmdirs = [l for l in lines if l.startswith(('Delete "', 'RMDir "'))]
+    check("every Delete and RMDir is preceded by clearing the read-only bit on that same path",
+          len(cleared) == len(deletes_and_rmdirs) and bool(deletes_and_rmdirs),
+          "%d cleared of %d deletes" % (len(cleared), len(deletes_and_rmdirs)))
+    check("no attribute clear carries a wildcard", all("*" not in l and "?" not in l for l in lines))
     check("no wildcard anywhere in the manifest", "*" not in text and "?" not in text)
     check("no recursive RMDir in the manifest", "/r" not in text.lower())
     check("the payload files and the two installer extras are all listed",
@@ -113,6 +127,29 @@ if made is not None and made.returncode == 0:
           os.path.isfile(os.path.join(target, "sentinel.txt")))
     check("the manifest on disk is untouched after refusing the junction",
           baseline != b"" and open(out, "rb").read() == baseline)
+
+# --- mutation check: a generator that forgets the attribute clear must be caught by the
+#     pairing rule above, or that rule is decoration
+src0 = open(mkmanifest.__file__, encoding="utf-8").read()
+nomut = "\n".join(l for l in src0.splitlines() if 'SetFileAttributes "$INSTDIR' not in l) + "\n"
+check("the attribute-clear mutation applied to the generator", nomut != src0)
+ns0 = {"__name__": "mutated_noattr"}
+exec(compile(nomut, "mutated_noattr.py", "exec"), ns0)
+work2 = tempfile.mkdtemp()
+out2 = os.path.join(work2, "manifest.nsh")
+rc4 = ns0["build"](payload, out2)
+if rc4 == 0:
+    t2 = [l for l in open(out2, encoding="utf-8").read().splitlines()
+          if l.strip() and not l.startswith(";")]
+    pairs2 = [(t2[i], t2[i + 1]) for i in range(len(t2) - 1)]
+    cleared2 = [d for a_, d in pairs2
+                if a_.startswith('SetFileAttributes "') and d.startswith(('Delete "', 'RMDir "'))
+                and a_.split('"')[1] == d.split('"')[1]]
+    dl2 = [l for l in t2 if l.startswith(('Delete "', 'RMDir "'))]
+    check("without the attribute clear, the pairing rule fails - so it is sensitive",
+          len(cleared2) != len(dl2), "%d cleared of %d" % (len(cleared2), len(dl2)))
+else:
+    check("the mutated generator still builds", False, "rc=%d" % rc4)
 
 # --- mutation check: the same bad form must pass once the generator loses its "$" rule,
 #     which proves the assertions above are looking at something that can move
