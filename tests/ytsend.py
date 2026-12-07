@@ -5,12 +5,31 @@ opaque token back, and posts the job with that token (extension-chrome/backgroun
 This suite used to post {"cookie": ...} to /download, a field that route ignores on purpose -
 so it proved nothing about cookies and would have stayed green if the whole session path broke.
 """
-import json, os, sys, time, urllib.error, urllib.request
+import json, os, re, sys, time, urllib.error, urllib.request
 
 D = os.environ["ESM_DIR"]
 sec = open(os.path.join(D, "scripts", "secret.txt")).read().strip()
 H = "http://127.0.0.1:6801"
 res = []
+skips = []
+
+
+def skip(n, note=""):
+    # not a pass, not a failure: a check that could not run is counted on its own line.
+    skips.append(n); print("SKIP " + n + (" - " + note if note else ""), flush=True)
+
+
+def hostside(txt):
+    """The merge needs ffmpeg, and a runner without one makes the app fetch it from a
+    third-party host. That host answering 5xx or not resolving is somebody else's uptime,
+    not our send path, so it is a SKIP with the status printed - never a FAIL, never a pass."""
+    t = str(txt or "")
+    if "could not download the ffmpeg tool it needs" not in t:
+        return False
+    if re.search(r"HTTP Error (5\d\d|429)", t):
+        return True
+    return any(w in t for w in ("name or service not known", "Temporary failure in name resolution",
+                                "Connection refused", "timed out"))
 
 
 def rec(n, ok, note=""):
@@ -80,7 +99,9 @@ def run(name, url, cookies, referer="", wait=240, count=True):
     ok = st.get("status") == "finished" and p and os.path.isfile(p) and os.path.getsize(p) > 0
     line = "%s %s %s" % (st.get("status"), (st.get("detail") or st.get("reason") or st.get("error") or "")[:160],
                          os.path.getsize(p) if ok else "")
-    if count:
+    if count and not ok and hostside(line):
+        skip(name, line)
+    elif count:
         rec(name, ok, line)
     else:
         print(("INFO " if ok else "INFO-failed ") + name + " - " + line, flush=True)
@@ -108,5 +129,5 @@ run("single YouTube watch URL via extension path (info)", "https://www.youtube.c
 
 call("POST", "/settings", {"videoDir": ""})
 
-print("\n%d failed of %d" % (sum(1 for r in res if not r), len(res)), flush=True)
+print("\n%d failed of %d | %d skipped" % (sum(1 for r in res if not r), len(res), len(skips)), flush=True)
 sys.exit(1 if any(not r for r in res) else 0)

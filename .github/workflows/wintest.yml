@@ -306,6 +306,12 @@ jobs:
           if ($f.Count -eq 0) { "no failures" } else { $f | ForEach-Object { $_ } }
           "==== suites that exited non-zero ===="
           if ($bad.Count -eq 0) { "none" } else { $bad | ForEach-Object { $_ } }
+          $sk = @(Get-ChildItem out\*.log -ErrorAction SilentlyContinue | ForEach-Object {
+                   $n = $_.Name
+                   Select-String -Path $_.FullName -Pattern '^SKIP ' -ErrorAction SilentlyContinue |
+                     ForEach-Object { "SKIP [$n] " + $_.Line } })
+          "==== skipped checks (not failures, not passes) ===="
+          if ($sk.Count -eq 0) { "none" } else { $sk | ForEach-Object { $_ } }
           "==== end of consolidated list ===="
           if ($f.Count -gt 0 -or $bad.Count -gt 0) { exit 1 }
       - uses: actions/upload-artifact@v4
@@ -379,6 +385,12 @@ jobs:
           if ($f.Count -eq 0) { "no failures" } else { $f | ForEach-Object { $_ } }
           "==== suites that exited non-zero ===="
           if ($bad.Count -eq 0) { "none" } else { $bad | ForEach-Object { $_ } }
+          $sk = @(Get-ChildItem out\*.log -ErrorAction SilentlyContinue | ForEach-Object {
+                   $n = $_.Name
+                   Select-String -Path $_.FullName -Pattern '^SKIP ' -ErrorAction SilentlyContinue |
+                     ForEach-Object { "SKIP [$n] " + $_.Line } })
+          "==== skipped checks (not failures, not passes) ===="
+          if ($sk.Count -eq 0) { "none" } else { $sk | ForEach-Object { $_ } }
           "==== end of consolidated list ===="
           if ($f.Count -gt 0 -or $bad.Count -gt 0) { exit 1 }
       - uses: actions/upload-artifact@v4
