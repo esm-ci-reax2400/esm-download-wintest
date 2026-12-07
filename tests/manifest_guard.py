@@ -2,10 +2,15 @@
 
 Two things can go wrong and both delete a user's files: a line that is not a plain relative
 path (absolute, drive, UNC, "..", a wildcard, or a "$" NSIS would expand), and a payload entry
-that is a reparse point, so a Delete would follow a junction out of the install folder. The
-generator must refuse both, and the manifest it does write must contain no wildcard and no
-recursive RMDir. Exit code 0 = every check passed.
+that is a reparse point, so a Delete would follow a junction out of the install folder.
+
+Each bad form is not only passed to valid_rel - it is put through build() itself, with the real
+manifest already written, and three things are asserted: the build is refused, the refusal names
+the offending entry, and the manifest that was already on disk is byte-identical afterwards.
+The test also mutates the generator on purpose (drops "$" from its bad-character pattern) and
+asserts that the same bad form then passes, so the checks above are proved able to go red.
 """
+import io
 import os
 import subprocess
 import sys
@@ -29,17 +34,19 @@ def check(name, cond, detail=""):
 BAD = ["C:\\Windows\\System32\\x.dll", "\\\\server\\share\\x", "\\abs\\x", "..\\..\\x",
        "scripts\\ytdlp-*", "scripts\\cookies-?", "a$b.txt", "a\"b.txt", "", "   ",
        "notes/../../etc/passwd", "app\\..\\..\\x"]
+
+# --- the cheap lexical layer
 for b in BAD:
     ok, why = mkmanifest.valid_rel(b)
-    check("refuses %r" % b, not ok, why)
-
+    check("valid_rel refuses %r" % b, not ok, why)
 GOOD = {"scripts\\esm-helper.py": "scripts\\esm-helper.py",
         "app/index.html": "app\\index.html",
         "notes\\deep\\x.txt": "notes\\deep\\x.txt"}
 for g, want in GOOD.items():
     ok, got = mkmanifest.valid_rel(g)
-    check("accepts %r" % g, ok and got == want, str(got))
+    check("valid_rel accepts %r" % g, ok and got == want, str(got))
 
+# --- a real payload and a real manifest on disk
 work = tempfile.mkdtemp()
 payload = os.path.join(work, "payload")
 os.makedirs(os.path.join(payload, "scripts"))
@@ -50,8 +57,10 @@ for rel in ("scripts\\esm-helper.py", "app\\index.html", "app\\css\\style.css"):
 out = os.path.join(work, "manifest.nsh")
 rc = mkmanifest.build(payload, out)
 check("a clean payload generates a manifest", rc == 0, "rc=%d" % rc)
+baseline = b""
 if rc == 0:
-    text = open(out, encoding="utf-8").read()
+    baseline = open(out, "rb").read()
+    text = baseline.decode("utf-8")
     lines = [l for l in text.splitlines() if l.strip() and not l.startswith(";")]
     check("every generated line is a Delete or a plain RMDir",
           all(l.startswith('Delete "$INSTDIR\\') or l.startswith('RMDir "$INSTDIR\\') for l in lines),
@@ -65,25 +74,59 @@ if rc == 0:
           'RMDir "$INSTDIR\\app\\css"' in text and
           text.index('RMDir "$INSTDIR\\app\\css"') < text.index('RMDir "$INSTDIR\\app"'))
 
-# a junction inside the payload: the generator must refuse rather than emit a Delete that
-# would walk out of the install folder
+# --- every bad form goes through build(), with the real manifest already there
+for b in BAD:
+    buf = io.StringIO()
+    real = sys.stdout
+    sys.stdout = buf
+    try:
+        rc2 = mkmanifest.build(payload, out, extra=[b])
+    finally:
+        sys.stdout = real
+    said = buf.getvalue()
+    check("build refuses %r" % b, rc2 != 0, "rc=%d" % rc2)
+    saidlines = said.strip().splitlines()
+    check("the refusal names %r" % b, (b.strip() and b in said) or (not b.strip() and "empty" in said),
+          saidlines[-2] if len(saidlines) >= 2 else (saidlines[-1] if saidlines else "(no output)"))
+    check("the manifest on disk is untouched after refusing %r" % b,
+          baseline != b"" and open(out, "rb").read() == baseline)
+
+# --- a junction inside the payload: refused, and its target is not touched
 jdir = os.path.join(payload, "jlink")
 target = os.path.join(work, "outside")
 os.makedirs(target)
 with open(os.path.join(target, "sentinel.txt"), "w", encoding="utf-8") as f:
     f.write("must not be deleted")
-made = subprocess.run(["cmd", "/c", "mklink", "/J", jdir, target],
-                      capture_output=True, text=True)
-check("could create a junction inside the payload", made.returncode == 0,
-      (made.stdout + made.stderr).strip()[:120])
-if made.returncode == 0:
-    rc2 = mkmanifest.build(payload, os.path.join(work, "m2.nsh"))
-    check("a payload with a junction is refused", rc2 != 0, "rc=%d" % rc2)
+if os.name != "nt":
+    print("SKIP the junction case here: it needs Windows. The runner is Windows and runs it.")
+    made = None
+else:
+    made = subprocess.run(["cmd", "/c", "mklink", "/J", jdir, target],
+                          capture_output=True, text=True)
+if made is not None:
+    check("could create a junction inside the payload", made.returncode == 0,
+          (made.stdout + made.stderr).strip()[:120])
+if made is not None and made.returncode == 0:
+    rc3 = mkmanifest.build(payload, out)
+    check("a payload with a junction is refused", rc3 != 0, "rc=%d" % rc3)
     check("the junction target was not touched",
           os.path.isfile(os.path.join(target, "sentinel.txt")))
+    check("the manifest on disk is untouched after refusing the junction",
+          baseline != b"" and open(out, "rb").read() == baseline)
+
+# --- mutation check: the same bad form must pass once the generator loses its "$" rule,
+#     which proves the assertions above are looking at something that can move
+src = open(mkmanifest.__file__, encoding="utf-8").read()
+mutated = src.replace(r'[\$"\r\n*?<>|]', r'["\r\n*?<>|]')
+check("the mutation applied to the generator", mutated != src)
+ns = {"__name__": "mutated_mkmanifest"}
+exec(compile(mutated, "mutated_mkmanifest.py", "exec"), ns)
+ok, why = ns["valid_rel"]("a$b.txt")
+check("with $ removed from the generator's pattern, a$b.txt passes - so the guard is sensitive",
+      ok is True, str(why))
 
 if fails:
-    print("\n%d of %d checks failed: %s" % (len(fails), total[0], ", ".join(fails)))
+    print("\n%d of %d checks failed: %s" % (len(fails), total[0], ", ".join(fails[:8])))
 else:
     print("\nall %d checks passed" % total[0])
 sys.exit(1 if fails else 0)
