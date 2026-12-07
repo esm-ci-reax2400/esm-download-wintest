@@ -110,6 +110,10 @@ jobs:
           $fw = $LASTEXITCODE
           Get-Content out\ffmpegwait.log -Encoding utf8 | Write-Host
           if ($fw -ne 0) { Add-Fail "suite tests/ffmpegwait.py failed (exit $fw) - see out\ffmpegwait.log" }
+          python tests/oldproof.py > out\oldproof.log 2>&1
+          $op = $LASTEXITCODE
+          Get-Content out\oldproof.log -Encoding utf8 | Write-Host
+          if ($op -ne 0) { Add-Fail "suite tests/oldproof.py failed (exit $op) - see out\oldproof.log" }
           python tests/manifest_guard.py > out\manifest_guard.log 2>&1
           $mg = $LASTEXITCODE
           Get-Content out\manifest_guard.log | Write-Host
@@ -309,7 +313,7 @@ jobs:
           # last run first, so whatever they used to inherit is not there
           $suites = @('update','manga_sec','manga','blkomlive','sweep','ytsend','blext','picker','ui',
                       'nonascii','pageadd','stagebc','secrets_dpapi','features','matrix','manifest_guard',
-                      'engineact','ffmpegwait','dlrefuse','srcguard','audit_stub','round3','launcher_ident','addpath','gate')
+                      'oldproof','ffmpegwait','engineact','dlrefuse','srcguard','audit_stub','round3','launcher_ident','addpath','gate')
           foreach ($s in $suites) {
             $sw = [Diagnostics.Stopwatch]::StartNew()
             python "tests/$s.py" > "out\$s.log" 2>&1
@@ -387,7 +391,10 @@ jobs:
           if (!$ok) { Add-Fail "the old build's helper never answered"; throw "helper never answered" }
           Start-Sleep 3
           $env:ESM_DIR = $dir; $env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"
-          foreach ($suite in @('engineact', 'ffmpegwait')) {
+          # the old installer is already in the working folder under another name: decoykill
+          # installs again, so it gets the name it expects, and it runs last
+          Copy-Item old-setup.exe ESM-Download-Setup.exe -Force
+          foreach ($suite in @('engineact', 'ffmpegwait', 'oldproof', 'sessionfail', 'decoykill')) {
             python "tests/$suite.py" > "out/$suite-old.log" 2>&1
             $code = $LASTEXITCODE
             Get-Content "out/$suite-old.log" -Encoding utf8 | Write-Host

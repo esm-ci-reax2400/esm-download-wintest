@@ -1,4 +1,5 @@
 import json, os, shutil, sys, time, urllib.request, hashlib
+import probes
 D = os.environ["ESM_DIR"]
 sec = open(os.path.join(D, "scripts", "secret.txt")).read().strip()
 RAW = "https://raw.githubusercontent.com/esm-ci-reax2400/esm-download-wintest/main/fixtures/"
@@ -16,6 +17,9 @@ def rec(n, ok, note=""):
 def rpc(m, p):
     b = json.dumps({"jsonrpc": "2.0", "id": "x", "method": m, "params": ["token:" + sec] + p}).encode()
     return json.loads(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:6800/jsonrpc", data=b), timeout=30).read())["result"]
+def rpcd(m, p):
+    b = json.dumps({"jsonrpc": "2.0", "id": "x", "method": m, "params": ["token:" + sec] + p}).encode()
+    return json.loads(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:6800/jsonrpc", data=b), timeout=30).read())
 def hcall(m, u, b=None):
     r = urllib.request.Request("http://127.0.0.1:6801" + u, data=json.dumps(b).encode() if b is not None else None,
                                method=m, headers={"X-ESM-Token": sec, "Content-Type": "application/json"})
@@ -34,18 +38,7 @@ try:
     # rule instead of relying on the clock.
     _SET_BEFORE = hcall("GET", "/settings").get("settings") or {}
     hcall("POST", "/settings", {"baseDir": base})
-    _aud = os.path.join(base, "audit"); os.makedirs(_aud, exist_ok=True)
-    _ga = rpc("aria2.addUri", [["https://proof.ovh.net/files/10Mb.dat"], {"dir": _aud, "max-download-limit": "200K", "split": "1"}])
-    GIDS.append(_ga)
-    time.sleep(3)
-    _a = hcall("GET", "/audit")
-    _live = [x["gid"] for x in rpc("aria2.tellActive", [["gid", "status"]])]
-    rec("a live job inside the declared download folder survives a session audit pass", _ga in _live,
-        "audit stopped %d, flagged %s" % (len(_a.get("stopped") or []), (_a.get("flagged") or [])[:2]))
-    try:
-        rpc("aria2.remove", [_ga])
-    except Exception:
-        pass
+    probes.audit_keeps_live_job_in_root(hcall, rpcd, rec, os.path.join(base, "audit"))
 
     sums = {}
     for line in urllib.request.urlopen(RAW + "SHA256SUMS.txt").read().decode().splitlines():

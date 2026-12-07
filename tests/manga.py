@@ -37,4 +37,4 @@ msg = (b.get("error") or "").lower()
 rec("a challenge page is reported as a human check", ("human check" in msg) or ("browser session" in msg) or ("cloudflare" in msg) or bool(b.get("chapters")),
     (b.get("error") or "chapters: %d" % len(b.get("chapters") or []))[:200])
 print("\n%d/%d passed" % (sum(res), len(res)))
-sys.exit(0)
+sys.exit(0 if all(res) else 1)

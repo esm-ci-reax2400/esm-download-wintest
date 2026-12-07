@@ -11,6 +11,7 @@ Checks, on real Windows:
  5. An old plain-text settings file is sealed on the next start, and still works.
 """
 import json, os, subprocess, sys, time, urllib.request
+import probes
 
 D = os.environ["ESM_DIR"]
 SET = os.path.join(D, "scripts", "esm-settings.json")
@@ -176,29 +177,11 @@ rec("the migrated login still works", s3.get("hasPass") is True and proxy_ok(px3
     json.dumps({"hasPass": s3.get("hasPass"), "proxy_ok": proxy_ok(px3)})[:120])
 
 # 6. the session sanitiser. aria2 replays sessions.txt at every start, so a job planted there
-# that points outside the download folders must not come back. This is the launcher's scrub seen
-# from outside, which is the only place it can be seen: aria2 reads that file before the helper
-# is up. The queue is also read after the restart, so a replay of an old queue shows here rather
-# than in the next suite.
+# that points outside the download folders must not come back. The check lives in tests/probes.py
+# because the old-build job runs the same code against 1.2.11 and has to see it fail.
 SESS = os.path.join(D, "scripts", "sessions.txt")
 plant_dir = os.path.join(os.environ.get("RUNNER_TEMP", "C:\\Temp"), "esm plant")
-os.makedirs(plant_dir, exist_ok=True)
-stop_app()
-with open(SESS, "w", encoding="utf-8") as f:
-    f.write("https://proof.ovh.net/files/1Mb.dat\n  dir=%s\n  out=sanitise-plant.dat\n" % plant_dir)
-rec("the test wrote a session file with one job outside the download folders", os.path.exists(SESS), SESS)
-ok = start_app()
-rec("the app starts on a session file holding a planted job", ok, H)
-left = []
-for meth, args in (("aria2.tellActive", [["gid", "files"]]), ("aria2.tellWaiting", [0, 500, ["gid", "files"]])):
-    try:
-        for d in rpc(meth, args)["result"]:
-            for f in d.get("files") or []:
-                if os.path.basename(str(f.get("path") or "")) == "sanitise-plant.dat":
-                    left.append(meth.split(".")[1] + ":" + str(d.get("gid")))
-    except Exception as e:
-        left.append("error: " + str(e)[:60])
-rec("a planted job outside the folders is not in the queue after the restart", not left, str(left)[:160])
+probes.session_plant_absent(rpc, rec, stop_app, start_app, SESS, plant_dir)
 
 # 7. clear the secrets again so later suites are not routed through a dead proxy
 r = call("POST", "/settings", {"proxy": "", "user": "", "pass": ""})
