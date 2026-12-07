@@ -87,8 +87,16 @@ for name in ("helper.log", "start.log"):
     p = os.path.join(D, "scripts", name)
     if os.path.exists(p):
         t = open(p, encoding="utf-8", errors="replace").read()
-        bad = [l for l in t.splitlines() if re.search(r"Traceback|Error|Exception", l)]
+        # "Error" anywhere caught an honest fallback: the launcher logs "engine swap skipped:
+        # WinError 216" when the staged engine will not run on this machine, and the app then
+        # keeps the engine that works. That is not a start failure, so this looks for the
+        # markers that mean the app did not come up, and prints anything it skipped.
+        bad = [l for l in t.splitlines()
+               if re.search(r"Traceback|Exception|failed to start|refused to start|could not start", l, re.I)]
+        skipped = [l for l in t.splitlines() if "skipped" in l.lower()]
         rec("%s has no errors" % name, not bad, " | ".join(bad[:4])[:300])
+        if skipped:
+            print("INFO %s reports a fallback it took: %s" % (name, " | ".join(skipped[:3])[:300]), flush=True)
 
 # ---- send path per site rule ----
 rules = json.load(open(os.path.join(D, "extension-chrome", "site-rules.json")))["rules"]

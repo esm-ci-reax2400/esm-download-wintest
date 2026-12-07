@@ -255,9 +255,25 @@ with sync_playwright() as pw:
     # the picker opens at the saved base folder. A suite that ran earlier may have left it
     # pointing at a folder that no longer exists, and the page then says so and lists nothing -
     # correctly. This suite sets the folder it needs: its own temp folder, which it made above.
+    # the picker opens at the folder in Save to, or the saved base folder. This suite makes
+    # sure that folder exists, then opens it; if it stays empty, the failure carries the page's
+    # own message so the next reader knows which folder it refused and why.
+    cur = (pgd.input_value("#addDir") or "").strip()
+    if cur and not os.path.isdir(cur):
+        os.makedirs(cur, exist_ok=True)
     call("POST", "/settings", {"baseDir": T})
     pgd.evaluate("document.querySelector('#btnChangeDir').click()")
-    pgd.wait_for_selector("#dirList", timeout=10000)
+    try:
+        pgd.wait_for_selector("#dirList", timeout=10000)
+    except Exception:
+        pgd.screenshot(path=os.path.join(OUT, "ui-picker-failed.png"))
+        try:
+            msg = pgd.inner_text("#dirMsg")
+        except Exception:
+            msg = "(no message element)"
+        rec("folder picker opens and lists folders", False,
+            "empty picker at %r; the page said: %s" % (cur, (msg or "(nothing)")[:200]))
+        raise
     time.sleep(2)
     dirs = pgd.evaluate("() => [...document.querySelectorAll('#dirList button')].map(b=>b.textContent)")
     path = pgd.inner_text("#dirPath")
