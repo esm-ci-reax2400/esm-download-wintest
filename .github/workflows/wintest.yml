@@ -100,6 +100,10 @@ jobs:
           $ea = $LASTEXITCODE
           Get-Content out\engineact.log | Write-Host
           if ($ea -ne 0) { Add-Fail "suite tests/engineact.py failed (exit $ea) - see out\engineact.log" }
+          python tests/ffmpegwait.py > out\ffmpegwait.log 2>&1
+          $fw = $LASTEXITCODE
+          Get-Content out\ffmpegwait.log -Encoding utf8 | Write-Host
+          if ($fw -ne 0) { Add-Fail "suite tests/ffmpegwait.py failed (exit $fw) - see out\ffmpegwait.log" }
           python tests/manifest_guard.py > out\manifest_guard.log 2>&1
           $mg = $LASTEXITCODE
           Get-Content out\manifest_guard.log | Write-Host
@@ -299,7 +303,7 @@ jobs:
           # last run first, so whatever they used to inherit is not there
           $suites = @('update','manga_sec','manga','blkomlive','sweep','ytsend','blext','picker','ui',
                       'nonascii','pageadd','stagebc','secrets_dpapi','features','matrix','manifest_guard',
-                      'engineact','dlrefuse','srcguard','audit_stub','round3','launcher_ident','addpath','gate')
+                      'engineact','ffmpegwait','dlrefuse','srcguard','audit_stub','round3','launcher_ident','addpath','gate')
           foreach ($s in $suites) {
             $sw = [Diagnostics.Stopwatch]::StartNew()
             python "tests/$s.py" > "out\$s.log" 2>&1
@@ -377,15 +381,17 @@ jobs:
           if (!$ok) { Add-Fail "the old build's helper never answered"; throw "helper never answered" }
           Start-Sleep 3
           $env:ESM_DIR = $dir; $env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"
-          python tests/engineact.py > out\engineact-old.log 2>&1
-          $code = $LASTEXITCODE
-          Get-Content out\engineact-old.log -Encoding utf8 | Write-Host
-          "engineact on the 1.2.11 build: exit $code (must be non-zero)"
-          $fails = @(Select-String -Path out\engineact-old.log -Pattern '^FAIL ' -ErrorAction SilentlyContinue)
-          "named failures on the old build: $($fails.Count)"
-          if ($code -eq 0) { Add-Fail "tests/engineact.py passed on the 1.2.11 build, so it is not proving the fix" }
-          # a crash is not a red test: the suite has to say which check failed and why
-          if ($fails.Count -eq 0) { Add-Fail "tests/engineact.py failed on the 1.2.11 build without naming a failure - a crash is not a red test" }
+          foreach ($suite in @('engineact', 'ffmpegwait')) {
+            python "tests/$suite.py" > "out/$suite-old.log" 2>&1
+            $code = $LASTEXITCODE
+            Get-Content "out/$suite-old.log" -Encoding utf8 | Write-Host
+            "$suite on the 1.2.11 build: exit $code (must be non-zero)"
+            $fails = @(Select-String -Path "out/$suite-old.log" -Pattern '^FAIL ' -ErrorAction SilentlyContinue)
+            "named failures from $suite on the old build: $($fails.Count)"
+            if ($code -eq 0) { Add-Fail "tests/$suite.py passed on the 1.2.11 build, so it is not proving the fix" }
+            # a crash is not a red test: the suite has to say which check failed and why
+            if ($fails.Count -eq 0) { Add-Fail "tests/$suite.py failed on the 1.2.11 build without naming a failure - a crash is not a red test" }
+          }
           Copy-Item "$dir\scripts\helper.log" out\helper-old.log -ErrorAction SilentlyContinue
           # the suite is supposed to fail here, so the step itself must not: the consolidated
           # step decides, from the named failures above
