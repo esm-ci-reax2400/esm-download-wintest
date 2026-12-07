@@ -96,8 +96,11 @@ def session_plant_absent(rpc, rec, stop, start, sess_path, plant_dir, name="sani
     ok = start()
     rec("the app starts on a session file holding a planted job", ok, "")
     left = []
+    # tellStopped too: a job the engine refuses, or one the audit stops in the same run, is a
+    # replay that happened and then died, and looking only at the live lists would call it clean
     for meth, args in (("aria2.tellActive", [["gid", "files"]]),
-                       ("aria2.tellWaiting", [0, 500, ["gid", "files"]])):
+                       ("aria2.tellWaiting", [0, 500, ["gid", "files"]]),
+                       ("aria2.tellStopped", [0, 200, ["gid", "files"]])):
         try:
             for d in rpc(meth, args)["result"]:
                 for f in d.get("files") or []:

@@ -29,6 +29,10 @@ T = os.path.join(os.environ.get("RUNNER_TEMP", "C:\\Temp"), "esm feat"); os.make
 # writes, and the session audit stops the downloads it finds there.
 _s0 = call("GET", "/settings")
 _BEFORE = _s0.get("settings") or _s0 or {}
+# an error answer is truthy, and then _KEEP matches nothing, the restore posts nothing and the
+# check at the end compares nothing and passes. Say so instead.
+rec("the settings were readable before this suite changed them",
+    "baseDir" in _BEFORE or "dupPolicy" in _BEFORE, json.dumps(_BEFORE)[:160])
 # only what this suite changes. GET /settings reports some settings as booleans and masks the
 # proxy, and save_settings stores what it is given as a string, so posting a whole snapshot back
 # would write "True" where the app expects "1". These four are strings in both directions.

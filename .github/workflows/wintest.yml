@@ -459,25 +459,25 @@ jobs:
           path: |
             out
   oldinstaller:
-    # decoykill proves the installer stops only the copy under the install folder, never a
-    # process that merely shares its name. That fix landed in 1.2.5, so 1.2.11 is already too
-    # new to show it: this job installs the build from just before it (a6a5b62) and requires the
-    # check to go red there. On a build that passes it, the job fails: a check that is green on
-    # the old code proves nothing.
+    # Three checks need a build older than the rule they test. decoykill (the installer stops only
+    # the copy under $INSTDIR, never by image name) landed in 1.2.5; the audit and the session
+    # scrub both landed in 1.2.2. The 1.2.11 job already passes all three, so the baseline here is
+    # 1.2.1 (5bf3963), which has none of them. Each check has to go red there with a named line:
+    # a green one is not proof, and this job fails on it.
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Take the pre-1.2.5 installer out of history
+      - name: Take the 1.2.1 installer out of history
         shell: pwsh
         run: |
-          git fetch --depth 1 origin a6a5b62f4809b4abf42087ce4b8628e63cc9d251 2>&1 | Write-Host
-          if ($LASTEXITCODE -ne 0) { git fetch --depth 400 origin main 2>&1 | Write-Host }
+          git fetch --depth 1 origin 5bf39632fcaff8a128d07a0bad3c7703b2b2cdcd 2>&1 | Write-Host
+          if ($LASTEXITCODE -ne 0) { git fetch --depth 600 origin main 2>&1 | Write-Host }
           # cmd does the redirect: PowerShell would rewrite the bytes as text
-          cmd /c "git show a6a5b62f4809b4abf42087ce4b8628e63cc9d251:ESM-Download-Setup.exe > old-setup.exe"
+          cmd /c "git show 5bf39632fcaff8a128d07a0bad3c7703b2b2cdcd:ESM-Download-Setup.exe > old-setup.exe"
           $n = (Get-Item old-setup.exe).Length
           "old installer bytes: $n"
-          if ($n -ne 37590681) { throw "the pre-1.2.5 installer did not come out of history intact ($n bytes)" }
+          if ($n -ne 37580405) { throw "the 1.2.1 installer did not come out of history intact ($n bytes)" }
           Copy-Item old-setup.exe ESM-Download-Setup.exe -Force
       - name: Install that build, so decoykill has a running copy to replace
         shell: pwsh
@@ -486,21 +486,30 @@ jobs:
           "installer exit code: $($p.ExitCode)"
           $dir = "$env:LOCALAPPDATA\ESM-Download"
           if (!(Test-Path "$dir\ESM-Download.exe")) { throw "launcher missing after the old install" }
-          "installed the pre-1.2.5 build"
-      - name: decoykill must fail on that build
+          "installed the 1.2.1 build"
+      - name: The checks must fail on that build
         shell: pwsh
         run: |
+          $dir = "$env:LOCALAPPDATA\ESM-Download"
           New-Item -ItemType Directory -Force -Path out | Out-Null
           function Add-Fail($m) { "FAIL $m" | Tee-Object -FilePath out\FAILURES.txt -Append }
-          $env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"
-          python tests/decoykill.py > out\decoykill-old.log 2>&1
-          $code = $LASTEXITCODE
-          Get-Content out\decoykill-old.log -Encoding utf8 | Write-Host
-          "decoykill on the pre-1.2.5 build: exit $code (must be non-zero)"
-          $fails = @(Select-String -Path "out/decoykill-old.log" -Pattern '^FAIL ' -ErrorAction SilentlyContinue)
-          "named failures from decoykill on that build: $($fails.Count)"
-          if ($code -eq 0) { Add-Fail "tests/decoykill.py passed on the pre-1.2.5 build, so it is not proving the fix" }
-          if ($fails.Count -eq 0) { Add-Fail "tests/decoykill.py failed on the pre-1.2.5 build without naming a failure - a crash is not a red test" }
+          Start-Process "$dir\ESM-Download.exe"
+          $ok = $false
+          for ($i=0; $i -lt 40; $i++) { Start-Sleep 1; try { Invoke-RestMethod http://127.0.0.1:6801/app/version -TimeoutSec 2 | Out-Null; $ok=$true; break } catch {} }
+          if (!$ok) { Add-Fail "the 1.2.1 build's helper never answered"; throw "helper never answered" }
+          Start-Sleep 3
+          $env:ESM_DIR = $dir; $env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"
+          # decoykill runs the installer itself, so it goes last
+          foreach ($suite in @('oldproof', 'decoykill')) {
+            python "tests/$suite.py" > "out/$suite-old.log" 2>&1
+            $code = $LASTEXITCODE
+            Get-Content "out/$suite-old.log" -Encoding utf8 | Write-Host
+            "$suite on the 1.2.1 build: exit $code (must be non-zero)"
+            $fails = @(Select-String -Path "out/$suite-old.log" -Pattern '^FAIL ' -ErrorAction SilentlyContinue)
+            "named failures from $suite on that build: $($fails.Count)"
+            if ($code -eq 0) { Add-Fail "tests/$suite.py passed on the 1.2.1 build, so it is not proving the fix" }
+            if ($fails.Count -eq 0) { Add-Fail "tests/$suite.py failed on the 1.2.1 build without naming a failure - a crash is not a red test" }
+          }
           exit 0
       - name: Consolidated results - every failure in one place
         if: always()
@@ -508,7 +517,7 @@ jobs:
         run: |
           $f = @()
           if (Test-Path out\FAILURES.txt) { $f += Get-Content out\FAILURES.txt }
-          "==== CONSOLIDATED FAIL LIST (pre-1.2.5 installer) ===="
+          "==== CONSOLIDATED FAIL LIST (1.2.1 installer) ===="
           if ($f.Count -eq 0) { "no failures" } else { $f | ForEach-Object { $_ } }
           "==== end of consolidated list ===="
           if ($f.Count -gt 0) { exit 1 }

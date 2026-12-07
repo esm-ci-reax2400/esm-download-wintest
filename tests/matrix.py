@@ -30,6 +30,7 @@ def wait(g, secs=120):
         s = rpc("aria2.tellStatus", [g, ["status", "errorMessage", "files", "totalLength", "completedLength"]])
         if s["status"] in ("complete", "error", "removed"): return s
     return s
+_SET_BEFORE = {}
 try:
     # the audit walks the queue and stops a live job that writes outside the download folders.
     # This suite downloads into a folder of its own, so it declares that folder a root before it

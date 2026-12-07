@@ -91,7 +91,7 @@ def pids_by_path(name):
 
 
 def stop_app():
-    for p in pids("esm-helper.py"):
+    for p in pids(os.path.join(D, "scripts", "esm-helper.py")):
         subprocess.run(["taskkill", "/PID", str(p), "/F"], capture_output=True)
     for nm in ("ESM-Download.exe", "aria2c.exe"):
         for p in pids_by_path(nm):
