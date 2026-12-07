@@ -1,0 +1,71 @@
+"""The round-3 points that are cheap to prove on a runner: B27, B29, C14 and the session
+audit (B13). Each check fails the job, so a regression cannot pass silently."""
+import json, os, sys, time, urllib.request, urllib.error
+
+BASE = "http://127.0.0.1:6801"
+ROOT = os.environ.get("ESM_DIR") or os.path.join(os.environ["LOCALAPPDATA"], "ESM-Download")
+SECRET = open(os.path.join(ROOT, "scripts", "secret.txt"), encoding="ascii").read().strip()
+FAILED = []
+
+def check(name, ok, extra=""):
+    print(("PASS " if ok else "FAIL ") + name + ((" - " + extra) if extra else ""))
+    if not ok:
+        FAILED.append(name)
+
+def get(path, origin=None, token=None):
+    req = urllib.request.Request(BASE + path)
+    if origin:
+        req.add_header("Origin", origin)
+    if token:
+        req.add_header("X-ESM-Token", token)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, r.read().decode("utf-8", "replace"), dict(r.headers)
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8", "replace"), dict(e.headers)
+
+st, body, hdrs = get("/app/version", origin="https://evil.example")
+check("B27 /app/version answers a cross-origin caller with a state, not a path",
+      st == 200 and "installer" not in body and ROOT.lower() not in body.lower(), body[:160])
+st, body, _ = get("/app/version", origin="https://evil.example", token=SECRET)
+check("B27 the same route still gives the secret holder what it needs", st == 200)
+
+st, body, hdrs = get("/")
+cc = (hdrs.get("Cache-Control") or "").lower()
+check("B29 the page that injects the secret says no-store", "no-store" in cc, cc or "(no header)")
+
+before = get("/app/version", token=SECRET)[1]
+try:
+    req = urllib.request.Request(BASE + "/settings", data=b"{}", method="POST")
+    req.add_header("X-ESM-Ext", "99.99.99")
+    urllib.request.urlopen(req, timeout=10)
+except urllib.error.HTTPError:
+    pass
+after = get("/app/version", token=SECRET)[1]
+check("C14 an unauthenticated POST changes nothing", before == after)
+
+def rpc(method, params):
+    body = json.dumps({"jsonrpc": "2.0", "id": "t", "method": method,
+                       "params": ["token:" + SECRET] + params}).encode()
+    req = urllib.request.Request("http://127.0.0.1:6800/jsonrpc", data=body)
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read())
+
+outside = os.path.join(os.environ.get("USERPROFILE", ROOT), "esm-outside-check.txt")
+gid = rpc("aria2.addUri", [["http://127.0.0.1:1/nothing"],
+                           {"dir": ROOT, "out": "..\\esm-outside-check.txt", "pause": "true"}]).get("result")
+time.sleep(1)
+st, body, _ = get("/audit", token=SECRET)
+try:
+    audit = json.loads(body)
+except Exception:
+    audit = {}
+check("B13 the audit reports what it checked", isinstance(audit.get("checked"), int), body[:160])
+still = rpc("aria2.tellStatus", [gid, ["gid"]]) if gid else {}
+gone = not (isinstance(still, dict) and still.get("result"))
+check("B13 a job whose path is outside the roots is taken off the queue", gone)
+check("B13 nothing was written outside the download folders", not os.path.exists(outside), outside)
+
+print("")
+print("round3: %d failed" % len(FAILED))
+sys.exit(1 if FAILED else 0)

@@ -58,6 +58,10 @@ jobs:
           $li = $LASTEXITCODE
           Get-Content out\launcher_ident.log | Write-Host
           if ($li -ne 0) { throw "tests/launcher_ident.py failed (exit $li) - see out\launcher_ident.log" }
+          python tests/round3.py > out\round3.log 2>&1
+          $r3 = $LASTEXITCODE
+          Get-Content out\round3.log | Write-Host
+          if ($r3 -ne 0) { throw "tests/round3.py failed (exit $r3) - see out\round3.log" }
           python tests/matrix.py 2>&1 | Tee-Object -FilePath out\matrix.log
           python tests/features.py 2>&1 | Tee-Object -FilePath out\features.log
           "features exit: $LASTEXITCODE" | Tee-Object -FilePath out\features-exit.txt -Append
@@ -107,6 +111,10 @@ jobs:
             if (Test-Path $dir) {
               "what is left behind:" | Tee-Object -FilePath out\uninstall.txt -Append
               (Get-ChildItem -Force $dir -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ", " | Tee-Object -FilePath out\uninstall.txt -Append
+              # every file still inside, so a directory that is not empty says what kept it
+              $left = Get-ChildItem -Force -Recurse -File $dir -ErrorAction SilentlyContinue
+              "files still inside: $($left.Count)" | Tee-Object -FilePath out\uninstall.txt -Append
+              ($left | Select-Object -First 40 | ForEach-Object { $_.FullName.Substring($dir.Length) }) -join ", " | Tee-Object -FilePath out\uninstall.txt -Append
             }
             # the content rule: what the installer did not write stays, whatever it is called
             $keepA = Test-Path "$dir\MyStuff\deep\keep-me.txt"
