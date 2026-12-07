@@ -62,6 +62,10 @@ jobs:
           $r3 = $LASTEXITCODE
           Get-Content out\round3.log | Write-Host
           if ($r3 -ne 0) { throw "tests/round3.py failed (exit $r3) - see out\round3.log" }
+          python tests/manifest_guard.py > out\manifest_guard.log 2>&1
+          $mg = $LASTEXITCODE
+          Get-Content out\manifest_guard.log | Write-Host
+          if ($mg -ne 0) { throw "tests/manifest_guard.py failed (exit $mg) - see out\manifest_guard.log" }
           python tests/matrix.py 2>&1 | Tee-Object -FilePath out\matrix.log
           python tests/features.py 2>&1 | Tee-Object -FilePath out\features.log
           "features exit: $LASTEXITCODE" | Tee-Object -FilePath out\features-exit.txt -Append
@@ -100,6 +104,26 @@ jobs:
           "custom save folder inside the install tree" | Out-File "$dir\MyStuff\deep\keep-me.txt" -Encoding utf8
           New-Item -ItemType Directory -Force -Path "$dir\downloads" | Out-Null
           "a file in the old default folder" | Out-File "$dir\downloads\old.txt" -Encoding utf8
+          # names an earlier uninstaller matched with a wildcard: it deleted ytdlp-* and
+          # cookies-* by pattern, so a user file that happened to match went with them
+          New-Item -ItemType Directory -Force -Path "$dir\scripts" | Out-Null
+          "a user file that matches the old ytdlp-* pattern" | Out-File "$dir\scripts\ytdlp-mine.log" -Encoding utf8
+          "a user file that matches the old cookies-* pattern" | Out-File "$dir\scripts\cookies-notes.txt" -Encoding utf8
+          New-Item -ItemType Directory -Force -Path "$dir\ytdlp-backup" | Out-Null
+          "a folder whose name matches ytdlp-*" | Out-File "$dir\ytdlp-backup\keep.txt" -Encoding utf8
+          # unrelated files nested deep in the install tree
+          New-Item -ItemType Directory -Force -Path "$dir\notes\deep\deeper" | Out-Null
+          "an unrelated nested file" | Out-File "$dir\notes\deep\deeper\nested.txt" -Encoding utf8
+          # a junction inside the install tree pointing at a folder outside it: a recursive
+          # delete, or a wildcard that follows the link, would wipe the target
+          $jtarget = "$env:RUNNER_TEMP\esm-junction-target"
+          New-Item -ItemType Directory -Force -Path "$jtarget\inner" | Out-Null
+          "sentinel outside the install tree" | Out-File "$jtarget\sentinel.txt" -Encoding utf8
+          "second sentinel" | Out-File "$jtarget\inner\sentinel2.txt" -Encoding utf8
+          if (Test-Path "$dir\jlink") { cmd /c rmdir "$dir\jlink" }
+          cmd /c mklink /J "$dir\jlink" "$jtarget" | Out-Null
+          if (!(Test-Path "$dir\jlink\sentinel.txt")) { throw "could not create the junction the uninstall test needs" }
+          "junction to another folder planted inside the install tree" | Tee-Object -FilePath out\uninstall.txt -Append
           Start-Sleep 2
           if (Test-Path "$dir\Uninstall.exe") {
             # launched plainly, NSIS copies the uninstaller to temp and runs it there, which is
@@ -123,6 +147,18 @@ jobs:
             "old default downloads folder survived: $keepB" | Tee-Object -FilePath out\uninstall.txt -Append
             if (!$keepA) { throw "uninstall deleted a file in a custom save folder inside the install tree" }
             if (!$keepB) { throw "uninstall deleted a file in the old in-install downloads folder" }
+            $keepC = (Test-Path "$dir\scripts\ytdlp-mine.log") -and (Test-Path "$dir\scripts\cookies-notes.txt")
+            $keepD = Test-Path "$dir\ytdlp-backup\keep.txt"
+            $keepE = Test-Path "$dir\notes\deep\deeper\nested.txt"
+            $keepF = (Test-Path "$jtarget\sentinel.txt") -and (Test-Path "$jtarget\inner\sentinel2.txt")
+            "files whose names match the old ytdlp-*/cookies-* patterns survived: $keepC" | Tee-Object -FilePath out\uninstall.txt -Append
+            "a folder whose name matches ytdlp-* survived: $keepD" | Tee-Object -FilePath out\uninstall.txt -Append
+            "an unrelated nested file survived: $keepE" | Tee-Object -FilePath out\uninstall.txt -Append
+            "the junction target outside the install tree is intact: $keepF" | Tee-Object -FilePath out\uninstall.txt -Append
+            if (!$keepC) { throw "uninstall deleted a user file that matched a wildcard pattern" }
+            if (!$keepD) { throw "uninstall deleted a user folder whose name matched a wildcard pattern" }
+            if (!$keepE) { throw "uninstall deleted an unrelated nested file" }
+            if (!$keepF) { throw "uninstall followed a junction out of the install folder and deleted files there" }
             $appGone = (-not (Test-Path "$dir\ESM-Download.exe")) -and (-not (Test-Path "$dir\app")) -and (-not (Test-Path "$dir\bin")) -and (-not (Test-Path "$dir\Uninstall.exe"))
             "the program's own files are gone: $appGone" | Tee-Object -FilePath out\uninstall.txt -Append
             if (!$appGone) { throw "uninstall left the program's own files behind" }
