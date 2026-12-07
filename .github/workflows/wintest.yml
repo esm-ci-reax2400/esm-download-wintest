@@ -98,10 +98,10 @@ jobs:
           "a file in the old default folder" | Out-File "$dir\downloads\old.txt" -Encoding utf8
           Start-Sleep 2
           if (Test-Path "$dir\Uninstall.exe") {
-            # _?= makes the uninstaller run from a copy in temp, which is the only way it can
-            # delete its own exe: launched in place it cannot, and the folder survives with
-            # Uninstall.exe inside it.
-            Start-Process "$dir\Uninstall.exe" -ArgumentList '/S', "_?=$dir" -Wait
+            # launched plainly, NSIS copies the uninstaller to temp and runs it there, which is
+            # the only way it can delete both its own exe and the folder it lives in. With
+            # _?= it runs in place, the folder is its working directory, and both survive.
+            Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -Wait
             Start-Sleep 6
             "after uninstall, folder exists: $(Test-Path $dir)" | Tee-Object -FilePath out\uninstall.txt -Append
             if (Test-Path $dir) {
