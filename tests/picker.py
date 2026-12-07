@@ -92,7 +92,10 @@ except Exception as e:                      # a missing browser library must not
 
 if sync_playwright:
   with sync_playwright() as pw:
-      br = pw.chromium.launch(headless=True)
+      try:
+          br = pw.chromium.launch(channel="msedge", headless=True)   # the browser the machine already has
+      except Exception:
+          br = pw.chromium.launch(headless=True)
       pg = br.new_page(viewport={"width": 560, "height": 300})
 
       def fulfil(route, body):
