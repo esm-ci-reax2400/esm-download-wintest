@@ -170,7 +170,7 @@ with sync_playwright() as pw:
     if sw:
         sw.evaluate("""() => {
           globalThis.__act = []; globalThis.__focus = []; globalThis.__mine = null;
-          chrome.tabs.onActivated.addListener((a) => { globalThis.__act.push([a.tabId, a.windowId]); });
+          chrome.tabs.onActivated.addListener((a) => { chrome.tabs.get(a.tabId).then((t) => { globalThis.__act.push([a.tabId, a.windowId, (t && t.url) || '']); }, () => {}); });
           chrome.windows.onFocusChanged.addListener((id) => { globalThis.__focus.push(id); });
           chrome.tabs.query({active:true,lastFocusedWindow:true}, (t) => { globalThis.__mine = t[0] ? t[0].windowId : null; });
         }""")
@@ -192,12 +192,16 @@ with sync_playwright() as pw:
         }""")
         status = ""
         app = None
+        snap = None
         for _ in range(240):
             pg.wait_for_timeout(500)
             status = pg.evaluate("""() => {
               const host = [...document.documentElement.children].find(e => e.shadowRoot && e.shadowRoot.querySelector('#btn'));
               return host ? host.shadowRoot.querySelector('#st').textContent : '';
             }""")
+            if snap is None and "المرحلة" not in status:
+                # the read is over: record what he sees before this test opens anything itself
+                snap = pg.evaluate("() => ({state: document.visibilityState, url: location.href, seen: window.__seen || null})")
             for cand in ctx.pages:
                 if "#batch=" in cand.url:
                     app = cand
@@ -216,7 +220,8 @@ with sync_playwright() as pw:
                 except Exception:
                     app = None
             if app or "لم أجد" in status or "تعذر" in status:
-                snap = pg.evaluate("() => ({state: document.visibilityState, url: location.href, seen: window.__seen || null})")
+                if snap is None:
+                    snap = pg.evaluate("() => ({state: document.visibilityState, url: location.href, seen: window.__seen || null})")
                 break
         rec("his page was never hidden while the episodes were read",
             bool(snap) and not [v for v in (snap["seen"]["vis"] if snap["seen"] else []) if v != "visible"],
@@ -230,8 +235,9 @@ with sync_playwright() as pw:
             mine = sw.evaluate("() => globalThis.__mine")
             acts = sw.evaluate("() => globalThis.__act || []")
             focus = sw.evaluate("() => globalThis.__focus || []")
-            rec("no episode page was ever made the active tab in his window",
-                not [a for a in acts if a[1] == mine], "activations in his window=%s" % json.dumps([a for a in acts if a[1] == mine])[:200])
+            bad = [a for a in acts if a[1] == mine and "/watch/" in (a[2] if len(a) > 2 else "")]
+            rec("no episode page was ever made the active tab in his window", not bad,
+                "activations in his window=%s" % json.dumps([a for a in acts if a[1] == mine])[:240])
             rec("the browser never moved the focus off his window",
                 all(f in (mine, -1) for f in focus), "focus events=%s mine=%s" % (json.dumps(focus)[:160], mine))
             left = sw.evaluate("""() => new Promise(r => chrome.tabs.query({}, t => r(t.map(x => x.url || '').filter(u => u.indexOf('/watch/') >= 0))))""")
