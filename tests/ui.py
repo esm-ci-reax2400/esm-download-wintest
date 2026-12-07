@@ -252,6 +252,10 @@ with sync_playwright() as pw:
     rec("add dialog has Start, the waiting list button and Change folder",
         info["later"] and info["change"], json.dumps(info)[:120])
 
+    # the picker opens at the saved base folder. A suite that ran earlier may have left it
+    # pointing at a folder that no longer exists, and the page then says so and lists nothing -
+    # correctly. This suite sets the folder it needs: its own temp folder, which it made above.
+    call("POST", "/settings", {"baseDir": T})
     pgd.evaluate("document.querySelector('#btnChangeDir').click()")
     pgd.wait_for_selector("#dirList", timeout=10000)
     time.sleep(2)
@@ -264,6 +268,7 @@ with sync_playwright() as pw:
     chosen = pgd.input_value("#addDir")
     rec("the chosen folder goes into Save to", bool(chosen), chosen[:80])
     pgd.screenshot(path=os.path.join(OUT, "ui-add-dialog.png"))
+    call("POST", "/settings", {"baseDir": ""})
 
     pgd.evaluate("document.querySelector('#btnAddToList').click()")
     time.sleep(4)

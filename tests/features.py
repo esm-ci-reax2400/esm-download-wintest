@@ -19,6 +19,11 @@ def rpc(m, p):
     b = json.dumps({"jsonrpc": "2.0", "id": "x", "method": m, "params": ["token:" + sec] + p}).encode()
     return json.loads(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:6800/jsonrpc", data=b), timeout=40).read())
 T = os.path.join(os.environ.get("RUNNER_TEMP", "C:\\Temp"), "esm feat"); os.makedirs(T, exist_ok=True)
+# the settings this suite asserts on are set here first. An earlier suite may have saved its
+# own categories, base folder or duplicate policy, and then this suite would be measuring that
+# suite's leftovers instead of the app's defaults. An empty category list is how the defaults
+# come back (clean_cats returns DEFAULT_CATS for it).
+call("POST", "/settings", {"categories": [], "dupPolicy": "ask", "baseDir": ""})
 
 # 1. settings carry categories + duplicate policy
 s = call("GET", "/settings")

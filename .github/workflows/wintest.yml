@@ -381,8 +381,15 @@ jobs:
           $code = $LASTEXITCODE
           Get-Content out\engineact-old.log -Encoding utf8 | Write-Host
           "engineact on the 1.2.11 build: exit $code (must be non-zero)"
+          $fails = @(Select-String -Path out\engineact-old.log -Pattern '^FAIL ' -ErrorAction SilentlyContinue)
+          "named failures on the old build: $($fails.Count)"
           if ($code -eq 0) { Add-Fail "tests/engineact.py passed on the 1.2.11 build, so it is not proving the fix" }
+          # a crash is not a red test: the suite has to say which check failed and why
+          if ($fails.Count -eq 0) { Add-Fail "tests/engineact.py failed on the 1.2.11 build without naming a failure - a crash is not a red test" }
           Copy-Item "$dir\scripts\helper.log" out\helper-old.log -ErrorAction SilentlyContinue
+          # the suite is supposed to fail here, so the step itself must not: the consolidated
+          # step decides, from the named failures above
+          exit 0
       - name: Consolidated results - every failure in one place
         if: always()
         shell: pwsh

@@ -45,11 +45,30 @@ def rpc(method, params):
                     "params": ["token:" + SEC] + list(params)}).encode()
     req = urllib.request.Request("http://127.0.0.1:6800/jsonrpc", data=b,
                                  headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=20) as r:
-        j = json.loads(r.read().decode("utf-8", "replace"))
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            j = json.loads(r.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as e:
+        # aria2 answers 400 to some of its own calls, and the 1.2.11 build is exactly where that
+        # happens. An engine answer is not a broken harness: the message comes back as a
+        # RuntimeError so the caller can record it.
+        raise RuntimeError("engine said HTTP %s: %s" % (e.code, e.read().decode("utf-8", "replace")[:160]))
     if "error" in j:
         raise RuntimeError(j["error"].get("message") or str(j["error"]))
     return j.get("result")
+
+
+def drop(gid):
+    """Remove a gid and its result, tolerating the engine's own refusals.
+
+    Cleanup must not be able to fail the suite: on a build where the engine answers 400 to a
+    remove of something it already dropped, a raising cleanup would end the run with a
+    traceback instead of the checks this suite exists for."""
+    for m in ("aria2.remove", "aria2.removeDownloadResult"):
+        try:
+            rpc(m, [gid])
+        except Exception:
+            pass
 
 
 # ---- a. no token, no state change. The op is resume on a paused job, so a door that acted
@@ -60,8 +79,7 @@ code, body = post("/engine/act", {"op": "resume", "gid": gid_a}, token=False)
 st_after = rpc("aria2.tellStatus", [gid_a, ["status"]])["status"]
 rec("a no token on the engine action door is refused", code == 403, "status %s" % code)
 rec("a and nothing changed", st_before == st_after, "%s -> %s" % (st_before, st_after))
-rpc("aria2.remove", [gid_a])
-rpc("aria2.removeDownloadResult", [gid_a])
+drop(gid_a)
 
 # ---- b. a paused job whose own destination is outside stays paused on resume
 os.makedirs(OUTSIDE, exist_ok=True)
@@ -78,13 +96,11 @@ still = rpc("aria2.tellStatus", [gid_b, ["status"]])["status"]
 rec("b and the job is still paused", still == "paused", still)
 rec("b and the refusal does not name the path back to the page",
     OUTSIDE.lower() not in json.dumps(body).lower(), str(body)[:140])
-rpc("aria2.remove", [gid_b])
-rpc("aria2.removeDownloadResult", [gid_b])
+drop(gid_b)
 
 # ---- c. a gid the engine no longer holds is "gone", with 200
 gid_c = rpc("aria2.addUri", [["http://127.0.0.1:1/nothing"], {"pause": "true"}])
-rpc("aria2.remove", [gid_c])
-rpc("aria2.removeDownloadResult", [gid_c])
+drop(gid_c)
 code, body = post("/engine/act", {"op": "remove", "gid": gid_c})
 rec("c acting on a gid the engine no longer holds answers 200 with gone",
     code == 200 and (body or {}).get("gone") is True, "status %s %s" % (code, str(body)[:120]))
@@ -122,8 +138,7 @@ rec("e a mirror link on a live job is accepted", code == 200 and (body or {}).ge
 code, body = post("/engine/act", {"op": "mirror", "gid": gid_e, "uri": "javascript:alert(1)"})
 rec("e and anything that is not a link is refused",
     code == 200 and (body or {}).get("ok") is not True, "status %s %s" % (code, str(body)[:120]))
-rpc("aria2.remove", [gid_e])
-rpc("aria2.removeDownloadResult", [gid_e])
+drop(gid_e)
 code, body = post("/engine/act", {"op": "mirror", "gid": gid_e, "uri": "http://127.0.0.1:1/other"})
 rec("e a mirror on a gid the engine no longer holds is gone, not an error",
     code == 200 and (body or {}).get("gone") is True, "status %s %s" % (code, str(body)[:120]))

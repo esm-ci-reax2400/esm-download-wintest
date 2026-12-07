@@ -1,10 +1,14 @@
-import json, os, sys, time, urllib.request, hashlib
+import json, os, shutil, sys, time, urllib.request, hashlib
 D = os.environ["ESM_DIR"]
 sec = open(os.path.join(D, "scripts", "secret.txt")).read().strip()
 RAW = "https://raw.githubusercontent.com/esm-ci-reax2400/esm-download-wintest/main/fixtures/"
 MSI = "https://github.com/PowerShell/PowerShell/releases/download/v7.4.0/PowerShell-7.4.0-win-x64.msi"
 base = os.path.join(os.environ.get("RUNNER_TEMP", "C:\\Temp"), "esm matrix")
 os.makedirs(base, exist_ok=True)
+# every gid this suite starts is kept here. The folders under base are outside the download
+# roots on purpose, so a job left behind is a plant the session audit will find in the next
+# suite that runs it - which is how round3 came to fail on files it never made.
+GIDS = []
 res = []
 def rec(n, ok, note=""):
     res.append(ok); print(("PASS " if ok else "FAIL ") + n + (" - " + note if note else ""), flush=True)
@@ -29,12 +33,12 @@ kinds = {"sample.pdf": "PDF", "sample.docx": "document", "sample.exe": "program 
          "sample.mp3": "audio", "sample.png": "image png", "sample.jpg": "image jpg", "sample.mp4": "video file", "notes.txt": "text"}
 for name, label in kinds.items():
     d = os.path.join(base, "plain " + label); os.makedirs(d, exist_ok=True)
-    g = rpc("aria2.addUri", [[RAW + name], {"dir": d}]); s = wait(g, 40)
+    g = rpc("aria2.addUri", [[RAW + name], {"dir": d}]); GIDS.append(g); s = wait(g, 40)
     p = os.path.join(d, name)
     rec("file type %s (%s) downloaded, SHA-256 matches" % (label, name), s["status"] == "complete" and os.path.exists(p) and sha(p) == sums[name], s["status"])
 # redirect + large + msi
 d = os.path.join(base, "large msi"); os.makedirs(d, exist_ok=True)
-t0 = time.time(); g = rpc("aria2.addUri", [[MSI], {"dir": d, "max-connection-per-server": "8", "split": "8"}]); s = wait(g, 300)
+t0 = time.time(); g = rpc("aria2.addUri", [[MSI], {"dir": d, "max-connection-per-server": "8", "split": "8"}]); GIDS.append(g); s = wait(g, 300)
 fn = os.path.basename(s["files"][0]["path"]) if s.get("files") else ""
 p = s["files"][0]["path"] if s.get("files") else ""
 ok = s["status"] == "complete" and p.lower().endswith(".msi") and os.path.getsize(p) > 50_000_000
@@ -42,11 +46,20 @@ with open(p, "rb") as f: magic = f.read(8)
 rec("large msi through GitHub redirect (%d MB in %ds)" % (os.path.getsize(p) // 1048576 if os.path.exists(p) else 0, time.time() - t0), ok and magic == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "%s %s" % (s["status"], os.path.basename(p)))
 # resume after pause
 d = os.path.join(base, "resume"); os.makedirs(d, exist_ok=True)
-g = rpc("aria2.addUri", [["https://proof.ovh.net/files/10Mb.dat"], {"dir": d, "max-download-limit": "700K", "split": "1", "max-connection-per-server": "1"}])
+g = rpc("aria2.addUri", [["https://proof.ovh.net/files/10Mb.dat"], {"dir": d, "max-download-limit": "700K", "split": "1", "max-connection-per-server": "1"}]); GIDS.append(g)
 time.sleep(4); rpc("aria2.pause", [g]); time.sleep(2)
 s1 = rpc("aria2.tellStatus", [g, ["status", "completedLength"]]); part = int(s1["completedLength"])
 rec("pause stops with partial data", s1["status"] == "paused" and 0 < part < 10 * 1048576, "%s %d bytes" % (s1["status"], part))
 rpc("aria2.changeOption", [g, {"max-download-limit": "0"}]); rpc("aria2.unpause", [g]); s = wait(g, 60)
 p = os.path.join(d, "10Mb.dat")
 rec("resume after pause completes full file", s["status"] == "complete" and os.path.getsize(p) == 10 * 1048576, "%s %d" % (s["status"], os.path.getsize(p) if os.path.exists(p) else -1))
+# this suite cleans up what it made: the jobs leave the engine, then the folder goes. A job
+# left here points outside the download roots and the next audit pass flags it.
+for _g in GIDS:
+    for _m in ("aria2.remove", "aria2.removeDownloadResult"):
+        try:
+            rpc(_m, [_g])
+        except Exception:
+            pass
+shutil.rmtree(base, ignore_errors=True)
 print("SUMMARY", sum(res), "passed of", len(res)); sys.exit(0 if all(res) else 1)

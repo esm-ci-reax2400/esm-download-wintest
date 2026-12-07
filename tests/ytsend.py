@@ -5,7 +5,7 @@ opaque token back, and posts the job with that token (extension-chrome/backgroun
 This suite used to post {"cookie": ...} to /download, a field that route ignores on purpose -
 so it proved nothing about cookies and would have stayed green if the whole session path broke.
 """
-import json, os, sys, time, urllib.request
+import json, os, sys, time, urllib.error, urllib.request
 
 D = os.environ["ESM_DIR"]
 sec = open(os.path.join(D, "scripts", "secret.txt")).read().strip()
@@ -21,7 +21,19 @@ def rec(n, ok, note=""):
 def call(m, u, b=None):
     r = urllib.request.Request(H + u, data=json.dumps(b).encode() if b is not None else None, method=m,
                                headers={"X-ESM-Token": sec, "Content-Type": "application/json"})
-    return json.loads(urllib.request.urlopen(r, timeout=60).read().decode() or "{}")
+    try:
+        return json.loads(urllib.request.urlopen(r, timeout=60).read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        # a 400 is an answer, not a crash. The helper says why in the body, and this suite has
+        # to print that reason: a traceback here said nothing about what the app did.
+        body = e.read().decode("utf-8", "replace")
+        try:
+            j = json.loads(body or "{}")
+        except Exception:
+            j = {}
+        if not j.get("error"):
+            j["error"] = "HTTP %s: %s" % (e.code, body[:200])
+        return j
 
 
 T = os.path.join(os.environ.get("RUNNER_TEMP", "C:\\Temp"), "esm yt")
@@ -49,6 +61,13 @@ def run(name, url, cookies, referer="", wait=240, count=True):
         body["session"] = tok
     j = call("POST", "/download", body)
     job = j.get("job") or ""
+    if not job:
+        line = "the helper did not start a job: " + str(j.get("error") or j)[:200]
+        if count:
+            rec(name, False, line)
+        else:
+            print("INFO-failed " + name + " - " + line, flush=True)
+        return {}
     t0 = time.time()
     st = {}
     while job and time.time() - t0 < wait:
