@@ -21,6 +21,15 @@ RequestExecutionLevel user
 !insertmacro MUI_LANGUAGE "English"
 
 Section "ESM Download" SecMain
+  ; An upgrade over a running copy used to leave a mix of the old exe and the new scripts,
+  ; because a locked file cannot be replaced and NSIS deletes silently. Only processes running
+  ; from THIS install folder are stopped: a wildcard over every python.exe on the PC would kill
+  ; work that has nothing to do with ESM. ESM-Download.exe is stopped by name as well, because
+  ; that name is this program's alone.
+  nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like \"$INSTDIR*\" } | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop } catch {} }"'
+  nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /F /IM ESM-Download.exe'
+  Sleep 2500
+
   SetOutPath "$INSTDIR"
   File /r "payload\*.*"
   File "esm.ico"
@@ -67,6 +76,15 @@ SectionEnd
 
 
 Section "Uninstall"
+  ; An uninstall over a running copy used to leave half the program behind, saying nothing,
+  ; because a locked file cannot be deleted and NSIS deletes silently. Only processes running
+  ; from THIS install folder are stopped: a wildcard over every python.exe on the PC would kill
+  ; work that has nothing to do with ESM. ESM-Download.exe is stopped by name as well, because
+  ; that name is this program's alone.
+  nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like \"$INSTDIR*\" } | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop } catch {} }"'
+  nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /F /IM ESM-Download.exe'
+  Sleep 2500
+
   ; the uninstaller runs from a temp copy (launched without _?=), so nothing here is a
   ; working directory: the folder can go, and so can the uninstaller's own exe
   SetOutPath $TEMP
