@@ -53,14 +53,15 @@ def rpc(method, params):
 
 outside = os.path.join(os.environ.get("USERPROFILE", ROOT), "esm-outside-check.txt")
 gid = rpc("aria2.addUri", [["http://127.0.0.1:1/nothing"],
-                           {"dir": ROOT, "out": "..\\esm-outside-check.txt", "pause": "true"}]).get("result")
+                           {"dir": ROOT, "out": "..\\esm-outside-check.txt"}]).get("result")
 time.sleep(1)
 st, body, _ = get("/audit", token=SECRET)
 try:
     audit = json.loads(body)
 except Exception:
     audit = {}
-check("B13 the audit reports what it checked", isinstance(audit.get("checked"), int), body[:160])
+check("B13 the audit reports what it checked", isinstance(audit.get("checked"), int),
+      "checked=%s probe=%s" % (audit.get("checked"), audit.get("probe")))
 still = rpc("aria2.tellStatus", [gid, ["gid"]]) if gid else {}
 gone = not (isinstance(still, dict) and still.get("result"))
 check("B13 a job whose path is outside the roots is taken off the queue", gone)
