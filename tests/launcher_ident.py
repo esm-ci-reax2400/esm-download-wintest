@@ -125,11 +125,13 @@ sent = json.dumps(seen)
 check("the secret never travelled to any of the servers", SECRET not in sent)
 # one call makes this a set of one, which is always true. Two calls with the same secret
 # must produce two different nonces, so the count is compared against the number of calls.
-real_calls = seen["real"]
-nonces = [p.split("n=")[-1] for p, _ in real_calls]
-check("the nonce is fresh on every call (%d calls, %d distinct nonces)"
-      % (len(real_calls), len(set(nonces))),
-      len(real_calls) >= 2 and len(set(nonces)) == len(real_calls), str(nonces))
+# only the proof calls count: the launcher also probes /ffmpeg/status first, and counting
+# that probe as a call made this check compare four strings against five paths
+hellos = [p for p, _ in seen["real"] if p.startswith("/hello")]
+nonces = [p.split("n=")[-1] if "n=" in p else "" for p in hellos]
+check("the nonce is fresh on every call (%d proof calls, %d distinct nonces)"
+      % (len(hellos), len(set(nonces))),
+      len(hellos) >= 2 and len(set(nonces)) == len(hellos), str(nonces))
 
 print("")
 print("launcher_ident: %d failed" % len(FAILED))
