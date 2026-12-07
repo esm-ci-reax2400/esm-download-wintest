@@ -49,6 +49,11 @@ jobs:
           Get-Content out\gate.log | Write-Host
           "gate exit: $gate" | Out-File out\gate-exit.txt
           if ($gate -ne 0) { throw "tests/gate.py failed (exit $gate) - see out\gate.log" }
+          python tests/addpath.py > out\addpath.log 2>&1
+          $addp = $LASTEXITCODE
+          Get-Content out\addpath.log | Write-Host
+          "addpath exit: $addp" | Out-File out\addpath-exit.txt
+          if ($addp -ne 0) { throw "tests/addpath.py failed (exit $addp) - see out\addpath.log" }
           python tests/matrix.py 2>&1 | Tee-Object -FilePath out\matrix.log
           python tests/features.py 2>&1 | Tee-Object -FilePath out\features.log
           "features exit: $LASTEXITCODE" | Tee-Object -FilePath out\features-exit.txt -Append
@@ -75,12 +80,23 @@ jobs:
         shell: pwsh
         run: |
           $dir = "$env:LOCALAPPDATA\ESM-Download"
+          # the file the add test downloaded into the default folder must still be there afterwards
+          $kept = ""
+          if (Test-Path "$env:RUNNER_TEMP\esm-kept-file.txt") { $kept = (Get-Content "$env:RUNNER_TEMP\esm-kept-file.txt").Trim() }
+          "download kept before uninstall: $kept" | Tee-Object -FilePath out\uninstall.txt
           Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "$dir*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
           Start-Sleep 2
           if (Test-Path "$dir\Uninstall.exe") {
             Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -Wait
             Start-Sleep 3
-            "after uninstall, folder exists: $(Test-Path $dir)" | Tee-Object -FilePath out\uninstall.txt
+            "after uninstall, folder exists: $(Test-Path $dir)" | Tee-Object -FilePath out\uninstall.txt -Append
+            if ($kept) {
+              $still = Test-Path $kept
+              "the downloaded file survived the uninstall: $still ($kept)" | Tee-Object -FilePath out\uninstall.txt -Append
+              if (!$still) { throw "uninstall deleted a downloaded file: $kept" }
+            } else {
+              "no kept-file marker: the add test did not reach its download" | Tee-Object -FilePath out\uninstall.txt -Append
+            }
           }
       - uses: actions/upload-artifact@v4
         if: always()
