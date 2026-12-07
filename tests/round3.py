@@ -51,7 +51,9 @@ def rpc(method, params):
     with urllib.request.urlopen(req, timeout=10) as r:
         return json.loads(r.read())
 
-outside = os.path.join(os.environ.get("USERPROFILE", ROOT), "esm-outside-check.txt")
+# the file really lands next to the install folder: root is %LOCALAPPDATA%\ESM-Download and
+# out is ..\esm-outside-check.txt, so the target is %LOCALAPPDATA%\esm-outside-check.txt
+outside = os.path.join(os.environ["LOCALAPPDATA"], "esm-outside-check.txt")
 gid = rpc("aria2.addUri", [["http://127.0.0.1:1/nothing"],
                            {"dir": ROOT, "out": "..\\esm-outside-check.txt"}]).get("result")
 time.sleep(1)
@@ -76,10 +78,15 @@ for method, args in (("aria2.tellActive", [["files"]]),
                     live.append(f["path"])
     except Exception as e:
         live.append("CALL FAILED %s: %s" % (method, e))
-outside_norm = outside.replace("\\", "/").lower()
+def points_at(paths, target):
+    t = str(target).replace("\\", "/").lower()
+    return any(t in str(x).replace("\\", "/").lower() for x in paths)
+
+# a check that cannot fail is not a check: this one is proved to detect the very path it hunts
+check("B13 the matcher can fail (negative control)",
+      points_at([outside], outside) is True and points_at(["C:/elsewhere/x.txt"], outside) is False)
 check("B13 no queue entry still points outside the download folders",
-      not any(outside_norm in str(x).replace("\\", "/").lower() for x in live),
-      "live=%s" % (live[:6],))
+      points_at(live, outside) is False, "outside=%s live=%s" % (outside, live[:6]))
 check("B13 nothing was written outside the download folders", not os.path.exists(outside), outside)
 
 print("")
