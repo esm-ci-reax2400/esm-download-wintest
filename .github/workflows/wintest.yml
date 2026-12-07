@@ -21,6 +21,14 @@ jobs:
           if (!(Test-Path "$dir\ESM-Download.exe")) { throw "launcher missing" }
           Get-ChildItem "$env:USERPROFILE\Desktop" -Filter *.lnk | Select-Object Name
           Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ESM-Download" | Format-List DisplayName,Publisher,UninstallString
+      - name: The installer stops the running copy and nothing else with that name
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          python tests/decoykill.py > out\decoykill.log 2>&1
+          $dk = $LASTEXITCODE
+          Get-Content out\decoykill.log | Write-Host
+          if ($dk -ne 0) { throw "tests/decoykill.py failed (exit $dk) - see out\decoykill.log" }
       - name: A queue file that cannot be cleaned is not handed to the engine
         shell: pwsh
         run: |

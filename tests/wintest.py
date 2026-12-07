@@ -31,6 +31,9 @@ for _ in range(30):
 f = os.path.join(dl, "1Mb.dat")
 rec("aria2 download 1 MB to path with space", s["status"] == "complete" and os.path.exists(f) and os.path.getsize(f) == 1048576, s["status"])
 # video download through yt-dlp.exe (PeerTube, public)
+# the window records the folder the user chose before it starts the job; the test does the
+# same, so this walks the path a person walks instead of one the helper would refuse
+call("POST", "/settings", {"videoDir": dl})
 j = call("POST", "/download", {"url": "https://video.blender.org/w/4f9qYWd4X5gE1Ffr2knZGL", "format": "bv*[height<=360]+ba/b[height<=360]/w", "dir": dl, "start": "now"})
 job = j.get("job"); rec("video job accepted", bool(job), str(j)[:150])
 last = {}

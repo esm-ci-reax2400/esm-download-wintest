@@ -9,10 +9,12 @@ file at the outside path must not appear either way.
 """
 import json, os, subprocess, sys, time, urllib.request
 
-D = os.environ["ESM_DIR"]
+D = os.environ.get("ESM_DIR") or os.path.join(os.environ["LOCALAPPDATA"], "ESM-Download")
 HOME = os.environ.get("USERPROFILE") or os.path.expanduser("~")
-OUTSIDE = os.path.join(HOME, "esm-session-outside")
-OUTFILE = os.path.join(OUTSIDE, "blocked.bin")
+# the dangerous path, literally: a queue entry that says C:\Windows. An outside temp folder
+# is a weaker case, because it looks like a mistake rather than a target.
+OUTSIDE = os.environ.get("SystemRoot") or "C:\\Windows"
+OUTFILE = os.path.join(OUTSIDE, "esm-session-blocked.bin")
 SESSION = os.path.join(D, "scripts", "sessions.txt")
 LOG = os.path.join(D, "scripts", "start.log")
 URI = "http://127.0.0.1:1/esm-session-outside-test"
@@ -61,14 +63,13 @@ def jobs_with(uri):
     return found
 
 
-os.makedirs(OUTSIDE, exist_ok=True)
 if os.path.exists(OUTFILE):
     os.remove(OUTFILE)
 # a queue file with one entry that points outside, then read-only so it cannot be rewritten
 with open(SESSION, "w", encoding="utf-8") as f:
     f.write(URI + "\n")
     f.write("  dir=" + OUTSIDE + "\n")
-    f.write("  out=blocked.bin\n")
+    f.write("  out=esm-session-blocked.bin\n")
     f.write("  gid=0123456789abcdef\n")
 subprocess.run(["attrib", "+R", SESSION], capture_output=True, text=True)
 before = ""
@@ -77,8 +78,11 @@ try:
 except OSError:
     pass
 
-subprocess.Popen([os.path.join(D, "ESM-Download.exe"), "--minimized"])
-time.sleep(25)
+try:
+    subprocess.Popen([os.path.join(D, "ESM-Download.exe"), "--minimized"])
+    time.sleep(25)
+except Exception as e:
+    print("the launcher could not be started: %s" % e)
 
 up = engine_up()
 found = jobs_with(URI) if up else []
@@ -97,7 +101,7 @@ rec("the launcher said what it did with the queue", said,
 rec("either the engine was not started on it, or it was started without that entry",
     (not up) or (up and not found), "engine up: %s" % up)
 
-# put the machine back: the read-only bit off, the file emptied
+# put the machine back whatever happened above: the read-only bit off, the file emptied
 subprocess.run(["attrib", "-R", SESSION], capture_output=True, text=True)
 try:
     open(SESSION, "w", encoding="utf-8").close()

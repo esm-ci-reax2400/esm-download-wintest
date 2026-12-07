@@ -85,9 +85,25 @@ def rpc(method, params):
 
 # the file really lands next to the install folder: root is %LOCALAPPDATA%\ESM-Download and
 # out is ..\esm-outside-check.txt, so the target is %LOCALAPPDATA%\esm-outside-check.txt
+def points_at(paths, target):
+    t = str(target).replace("\\", "/").lower()
+    return any(t in str(x).replace("\\", "/").lower() for x in paths)
+
 outside = os.path.join(os.environ["LOCALAPPDATA"], "esm-outside-check.txt")
 gid = rpc("aria2.addUri", [["http://127.0.0.1:1/nothing"],
                            {"dir": ROOT, "out": "..\\esm-outside-check.txt"}]).get("result")
+# what aria2 itself says the destination is, read back from the engine, before the audit runs:
+# without this the plant could be a path that never left the folder and every later check
+# would pass for the wrong reason
+planted = ""
+try:
+    st0 = rpc("aria2.tellStatus", [gid, ["files", "dir", "status"]]).get("result") or {}
+    planted = ((st0.get("files") or [{}])[0] or {}).get("path") or ""
+except Exception as e:
+    planted = ""
+check("B13 the planted job's own reported path is the outside one",
+      points_at([planted], outside),
+      "planted=%r expected=%r" % (planted, outside))
 time.sleep(1)
 st, body, _ = get("/audit", token=SECRET)
 try:
@@ -110,9 +126,6 @@ for method, args in (("aria2.tellActive", [["files"]]),
                     live.append(f["path"])
     except Exception as e:
         live.append("CALL FAILED %s: %s" % (method, e))
-def points_at(paths, target):
-    t = str(target).replace("\\", "/").lower()
-    return any(t in str(x).replace("\\", "/").lower() for x in paths)
 
 # a check that cannot fail is not a check: this one is proved to detect the very path it hunts
 check("B13 the matcher can fail (negative control)",

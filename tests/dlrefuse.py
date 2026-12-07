@@ -67,5 +67,21 @@ if os.path.isdir(made):
     except OSError:
         pass
 
+# a folder the user has chosen for videos is a download folder; one that was never chosen is
+# not, and the only difference between the two requests is that /settings recorded the choice
+picked = os.path.join(HOME, "esm-picked-videos")
+st, body = post("/download", {"url": "https://example.com/v.mp4", "format": "ba",
+                              "dir": picked, "start": "now"})
+rec("a folder that was never chosen is refused", st == 400, "status %s %s" % (st, str(body)[:100]))
+st, body = post("/settings", {"videoDir": picked})
+rec("/settings records the chosen video folder", st == 200 and (body or {}).get("ok") is not False,
+    str(body)[:100])
+st, body = post("/download", {"url": "https://example.com/v.mp4", "format": "ba",
+                              "dir": picked, "start": "now"})
+rec("the same folder is accepted once it has been chosen", st == 200 and (body or {}).get("started") is True,
+    "status %s %s" % (st, str(body)[:100]))
+# put the setting back so nothing later inherits it
+post("/settings", {"videoDir": ""})
+
 print("\n%d failed of %d" % (sum(1 for r in res if not r), len(res)), flush=True)
 sys.exit(1 if any(not r for r in res) else 0)
