@@ -13,6 +13,11 @@ import sys
 D = os.environ["ESM_DIR"]
 H = open(os.path.join(D, "scripts", "esm-helper.py"), encoding="utf-8").read()
 L = open(os.path.join(D, "scripts", "start-esm.py"), encoding="utf-8").read()
+APP = ""
+try:
+    APP = open(os.path.join(D, "app", "index.html"), encoding="utf-8").read()
+except OSError:
+    APP = ""
 NSI = ""
 for cand in (os.path.join(os.getcwd(), "installer", "esm-setup.nsi"),):
     if os.path.isfile(cand):
@@ -152,6 +157,8 @@ POST_FIELDS = {
     "/add": {"url", "opts", "torrent", "metalink"},
     "/batchadd": {"items", "folder", "start", "dir"},
     "/mkdir": {"path", "name"},
+    "/folder/add": {"nonce"},
+    "/folder/remove": {"path"},
     "/openpath": {"path"},
     "/file/open": {"path", "how"},
     "/file/delete": {"path"},
@@ -265,6 +272,107 @@ rec("the check catches the field name /batchadd never read",
     unknown_fields("/batchadd", {"out_dir"}) == {"out_dir"}, str(sorted(unknown_fields("/batchadd", {"out_dir"}))))
 rec("the check accepts the field names those routes do read",
     not unknown_fields("/mkdir", {"path", "name"}) and not unknown_fields("/batchadd", {"items", "folder", "start", "dir"}))
+
+
+
+# ---------------------------------------------------------------- the folder ticket and the window
+def _fn(src, name):
+    """The body of one function, by brace depth. "" when it is not there."""
+    m = re.search(r"(?:async\s+)?function\s+%s\s*\([^)]*\)\s*\{" % re.escape(name), src)
+    if not m:
+        return ""
+    i, depth = m.end(), 1
+    while i < len(src) and depth:
+        if src[i] == "{":
+            depth += 1
+        elif src[i] == "}":
+            depth -= 1
+        i += 1
+    return src[m.end():i]
+
+
+def folder_add_takes_a_ticket(app, helper):
+    """The window must not be able to name a folder: the add takes the ticket /dirs minted.
+
+    A path posted to /folder/add is the shape that made the blocklist the only control. The
+    route reads a ticket now, and the window posts one; both halves are checked, because either
+    one alone leaves the path door open."""
+    bad = []
+    body = _fn(app, "folderAdd")
+    if not body:
+        return False, "folderAdd() is not in the window"
+    m = re.search(r"function\s+folderAdd\s*\(([^)]*)\)", app)
+    arg = (m.group(1) if m else "").strip()
+    if "nonce" not in arg:
+        bad.append("folderAdd(%s) does not take a ticket" % arg)
+    if "nonce:nonce" not in body.replace(" ", ""):
+        bad.append("folderAdd does not post the ticket")
+    if re.search(r"\bpath\s*:", body):
+        bad.append("folderAdd still posts a path")
+    if 'add_download_folder(d.get("nonce")' not in helper:
+        bad.append("the helper route does not read the ticket")
+    if 'add_download_folder(d.get("path")' in helper:
+        bad.append("the helper route still reads a path")
+    if "def consume_offer(" not in helper or "_FOLDER_OFFERS.pop(" not in helper:
+        bad.append("there is no single-use ticket store in the helper")
+    return (not bad), "; ".join(bad) or "the add takes a ticket and the route reads one"
+
+
+def one_window_wiring(app, helper):
+    """The progress window opens where he starts a playlist, and nowhere a schedule can reach.
+
+    He asked for a window that follows a playlist; it disappeared in 1.1.2 without a word. The
+    rule now: it opens from Download now in the playlist dialog and from Resume on a playlist
+    row, and a scheduled or automatic start never opens one. A window that appears by itself is
+    a bug. One window per job: the app remembers the job it opened, and the helper refuses a
+    second window for the same job before it spawns anything."""
+    bad = []
+    pl = _fn(app, "plStart")
+    if not pl:
+        bad.append("plStart() is not in the window")
+    elif "plWinOpen(j.job)" not in pl:
+        bad.append("the playlist start does not open the window")
+    if "btnPlNow" not in app:
+        bad.append("the playlist dialog has no Download now button")
+    if "plWinOpen(d.gid.slice(3))" not in app:
+        bad.append("Resume on a playlist row does not open the window")
+    if "plWinShown.has(" not in app:
+        bad.append("the window has no one-per-job guard")
+    sched = _fn(app, "resumeAllPaused")
+    if sched is None or sched == "":
+        bad.append("resumeAllPaused() is not in the window")
+    elif "winOpen(" in sched or "plWinOpen(" in sched:
+        bad.append("the scheduled start opens a window")
+    m = re.search(r"esmSchOn'\)!=='1'\)return;(.{0,900}?)\},30000\);", app, re.S)
+    if m and ("winOpen(" in m.group(1) or "plWinOpen(" in m.group(1)):
+        bad.append("the schedule timer opens a window")
+    ow = re.search(r"def open_window\(.*?(?=\ndef |\n# ---)", helper, re.S)
+    if not ow:
+        bad.append("open_window() is not in the helper")
+    else:
+        b = ow.group(0)
+        i_guard, i_spawn = b.find("already"), b.find("subprocess.Popen")
+        if i_guard < 0 or i_spawn < 0 or i_guard > i_spawn:
+            bad.append("the helper can spawn a second window for the same job")
+    return (not bad), "; ".join(bad) or "the window opens from Download now and Resume, one per job"
+
+
+ok, note = folder_add_takes_a_ticket(APP, H)
+rec("the folder add takes a ticket and the route reads one", ok, note)
+ok2, note2 = one_window_wiring(APP, H)
+rec("the playlist window opens from his two starts and from nothing automatic", ok2, note2)
+
+# and both checks have to be able to fail, fed the shape that was wrong before
+old_app = ('async function folderAdd(p){\n'
+           ' const r=await fetch(HELPER+"/folder/add",{method:"POST",body:JSON.stringify({path:p})});\n'
+           ' return r;\n}')
+old_helper = H.replace('add_download_folder(d.get("nonce") or "")', 'add_download_folder(d.get("path") or "")')
+bad_ok, bad_note = folder_add_takes_a_ticket(old_app, old_helper)
+rec("the ticket check catches a window that posts a path", bad_ok is False, bad_note[:110])
+sched_app = APP.replace("async function resumeAllPaused(){",
+                        "async function resumeAllPaused(){plWinOpen('x');")
+bad2_ok, bad2_note = one_window_wiring(sched_app, H)
+rec("the window check catches a scheduled start that opens one", bad2_ok is False, bad2_note[:110])
 
 print("\n%d failed of %d" % (sum(1 for r in res if not r), len(res)), flush=True)
 sys.exit(1 if any(not r for r in res) else 0)

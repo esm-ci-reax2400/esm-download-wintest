@@ -16,6 +16,8 @@ says nothing about the surface that calls it.
 | The extension's own requests (popup, floating button, page extraction) | `extget.py` in a real browser with the extension loaded, plus `exttoken.py` and the srcguard rule that every `HELPER` fetch in `background.js` goes through `helperGet`/`helperPost` |
 | The window (index.html) | `ui.py`, `pageadd.py`, `picker.py` drive the real page |
 | The batch window's folder | `extradirs.py` posts what the window posts, and `srcguard.py` checks the field names the window sends are the fields the route reads |
+| The folder picker (Change... in the add and batch windows) | `extradirs.py` asks `/dirs` for a ticket the way the picker does and adds through it; `srcguard.py` checks the window posts a ticket and not a path |
+| The playlist progress window | `srcguard.py` checks the window opens from Download now and from Resume, from nothing automatic, one per job, and that the helper refuses a second window before it spawns one |
 | The installer and uninstaller | `manifest_guard.py`, the uninstall step, `oldproof.py` on the old build |
 
 A static check is the weaker form and is only used for shapes that must never come back even
@@ -33,3 +35,9 @@ like the old defect and asserts it goes red, so it cannot pass by reading nothin
   (`-ne $PID`), or it can never pass.
 - Suites the old build must fail are listed in the old-build job, and that job requires a
   named `FAIL` line, not just a non-zero exit.
+
+## What a static check cannot say
+
+The playlist window's pixels - that the counter reads "Video 3 of 10" and that Pause stops the
+job - are only testable on a real Windows desktop. `srcguard.py` proves the wiring and the
+one-window rule, and says so in its own line; it does not claim the window looks right.

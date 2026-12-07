@@ -90,22 +90,49 @@ with sync_playwright() as pw:
     rec("the extension's service worker is running", sw is not None,
         "attached" if sw else "no service worker")
     if sw:
-        got = sw.evaluate("""async (u) => {
-          return await new Promise(res => {
-            chrome.runtime.sendMessage({type:'esm.formats', pageUrl:u, postUrl:u}, x => {
-              const e = chrome.runtime.lastError;
-              res(x || {ok:false, error: e ? e.message : 'no reply from the extension'});
-            });
-          });
-        }""", PAGE)
+        # ask from the popup, not from the worker itself: chrome.runtime.sendMessage does not
+        # deliver a message back to the context that sent it, so a worker asking itself is
+        # answered with "Receiving end does not exist" whatever the extension does. The popup
+        # is also the surface he actually uses.
+        ext_id = ""
+        try:
+            ext_id = sw.url.split("//", 1)[1].split("/", 1)[0]
+        except Exception:
+            ext_id = ""
+        rec("the extension has a page to ask from (its popup)", bool(ext_id), ext_id or "no extension id")
+        got = {"ok": False, "error": "the popup never opened"}
+        if ext_id:
+            ext_pg = ctx.new_page()
+            try:
+                ext_pg.goto("chrome-extension://%s/popup.html" % ext_id, wait_until="load")
+                ext_pg.wait_for_timeout(700)
+                got = ext_pg.evaluate("""async (u) => {
+                  return await new Promise(res => {
+                    chrome.runtime.sendMessage({type:'esm.formats', pageUrl:u, postUrl:u}, x => {
+                      const e = chrome.runtime.lastError;
+                      res(x || {ok:false, error: e ? e.message : 'no reply from the extension'});
+                    });
+                  });
+                }""", PAGE)
+            except Exception as e:
+                got = {"ok": False, "error": str(e)[:160]}
+            finally:
+                try:
+                    ext_pg.close()
+                except Exception:
+                    pass
         err = str((got or {}).get("error") or "")
         ok = (got or {}).get("ok") is True
-        rec("the extension's page-extraction request is not refused by the helper",
-            "not allowed" not in err.lower(),
+        transport = ("receiving end does not exist" in err.lower()
+                     or "no reply from the extension" in err.lower()
+                     or "the popup never opened" in err.lower())
+        rec("the extension answered the page-extraction request at all", not transport, err[:160])
+        rec("the helper's refusal is not what came back to the extension",
+            (not transport) and "not allowed" not in err.lower(),
             ("answered ok with %d format(s)" % len(got.get("formats") or [])) if ok else err[:160])
         rec("it reached the helper and got a real answer, not a transport error",
-            ok or ("No supported page extraction" in err or "no formats" in err.lower()
-                   or "not a supported" in err.lower()),
+            ok or ((not transport) and ("No supported page extraction" in err or "no formats" in err.lower()
+                   or "not a supported" in err.lower())),
             err[:160])
         pg.screenshot(path=os.path.join(OUT, "extget.png"))
     ctx.close()
