@@ -3,7 +3,8 @@
 The audit cannot be exercised honestly through the engine: to make a job point outside the
 download folders for real you would have to let it write there. So the engine is replaced by a
 stub that returns a fixed queue, and the decisions are asserted directly: no add is ever
-issued, a paused job is reported and never stopped, a multi-file torrent is stopped once, a
+issued, a paused job outside the roots is reported and taken out of the queue (a paused job left
+in the queue is one press away from writing outside), a multi-file torrent is stopped once, a
 finished job's record is removed without touching its file, and a job inside the roots is not
 flagged.
 """
@@ -88,9 +89,16 @@ added = [meth for meth, p in calls if meth and meth.startswith("aria2.add")]
 rec("the audit issues no add at all", added == [], str(added))
 rec("a live job writing outside is stopped", "A1" in forced, str(forced))
 rec("a job inside the roots is not flagged", not any("ok.bin" in x for x in st["flagged"]))
-rec("a paused job is reported, not stopped",
-    "W1" not in forced and any("p.bin" in x for x in st["paused_outside"]),
-    "forced=%s paused=%s" % (forced, st["paused_outside"]))
+# the rule changed with 1.2.8: a paused job outside the roots is not left sitting in the queue
+# with its outside destination, because resume would then write there. It is reported, marked so
+# every resume is refused, and taken out of the queue.
+rec("a paused job outside the roots is reported",
+    any("p.bin" in x for x in st["paused_outside"]), str(st["paused_outside"]))
+rec("a paused job outside the roots is taken out of the queue",
+    "W1" in forced and "W1" in removed, "forced=%s removed=%s" % (forced, removed))
+rec("and it is marked so a resume is refused while it points there",
+    m.RESUME_BLOCK.get("W1", "").replace("\\", "/").endswith("p.bin"),
+    str(m.RESUME_BLOCK)[:120])
 rec("a multi-file torrent is stopped once, not once per file", forced.count("T1") == 1, str(forced))
 rec("a finished job's record is removed and it is not stopped", "S1" in removed and "S1" not in forced)
 rec("a job with no file path is judged by dir + out",
@@ -118,9 +126,10 @@ logs = [item[1] for item in order if item[0] == "log"]
 p3_lines = [l for l in logs if "p3a.bin" in l or "p3b.bin" in l or "p3c.bin" in l]
 rec("a paused job with three files outside is reported once, not once per file",
     len(p3_lines) == 1, "%d lines: %s" % (len(p3_lines), p3_lines[:3]))
-rec("that one line says it is paused and left alone",
+rec("that one line says it is paused and why it is going",
     bool(p3_lines) and "paused" in p3_lines[0], p3_lines[0][:160] if p3_lines else "(no line)")
-rec("a paused job with three files outside is not stopped", "P3" not in forced, str(forced))
+rec("a paused job with three files outside is taken out once, not once per file",
+    forced.count("P3") == 1 and "P3" in removed, "forced=%s removed=%s" % (forced, removed))
 
 
 def add_opts(calls_):
