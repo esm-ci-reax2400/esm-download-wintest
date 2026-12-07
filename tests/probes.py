@@ -74,12 +74,22 @@ def audit_keeps_paused_job_in_root(hcall, rpc, rec, folder,
                 pass
 
 
-def session_plant_absent(rpc, rec, stop, start, sess_path, plant_dir, name="sanitise-plant.dat"):
+def session_plant_absent(rpc, rec, stop, start, sess_path, plant_dir, name="sanitise-plant.dat",
+                         still_running=None):
     """A job planted in the session file, pointing outside the download folders, must not be in
     the queue after a restart. This is the launcher's scrub seen from outside, which is the only
     place it can be seen: aria2 reads that file before the helper is up."""
     os.makedirs(plant_dir, exist_ok=True)
     stop()
+    # if the app is still up, the engine is restarted by the running helper and not by the
+    # launcher, so the launcher's scrub never runs and the plant is replayed. That is a different
+    # path from the one this check is about, and it has to say so instead of testing it.
+    if still_running is not None:
+        left = still_running()
+        rec("nothing from the install folder is still running when the plant is written", not left,
+            str(left[:3])[:160])
+        if left:
+            return False
     with open(sess_path, "w", encoding="utf-8") as f:
         f.write("https://proof.ovh.net/files/1Mb.dat\n  dir=%s\n  out=%s\n" % (plant_dir, name))
     # the precondition: the block has to be in the file the engine reads, with the outside folder

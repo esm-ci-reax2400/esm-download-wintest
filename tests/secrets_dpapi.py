@@ -99,6 +99,15 @@ def stop_app():
     time.sleep(3)
 
 
+def running_from_install():
+    """(pid, name) for anything of this install still alive: the launcher, the engine, the helper."""
+    rows = []
+    for nm in ("ESM-Download.exe", "aria2c.exe"):
+        rows += [(p, nm) for p in pids_by_path(nm)]
+    rows += [(p, "esm-helper.py") for p in pids(os.path.join(D, "scripts", "esm-helper.py"))]
+    return rows
+
+
 def start_app():
     subprocess.Popen([os.path.join(D, "ESM-Download.exe")], cwd=D, close_fds=True)
     for _ in range(60):
@@ -181,7 +190,8 @@ rec("the migrated login still works", s3.get("hasPass") is True and proxy_ok(px3
 # because the old-build job runs the same code against 1.2.11 and has to see it fail.
 SESS = os.path.join(D, "scripts", "sessions.txt")
 plant_dir = os.path.join(os.environ.get("RUNNER_TEMP", "C:\\Temp"), "esm plant")
-probes.session_plant_absent(rpc, rec, stop_app, start_app, SESS, plant_dir)
+probes.session_plant_absent(rpc, rec, stop_app, start_app, SESS, plant_dir,
+                            still_running=running_from_install)
 
 # 7. clear the secrets again so later suites are not routed through a dead proxy
 r = call("POST", "/settings", {"proxy": "", "user": "", "pass": ""})

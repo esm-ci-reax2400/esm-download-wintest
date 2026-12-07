@@ -64,6 +64,14 @@ def stop():
     time.sleep(3)
 
 
+def running_from_install():
+    rows = []
+    for nm in ("ESM-Download.exe", "aria2c.exe"):
+        rows += [(p, nm) for p in pids_by_path(nm)]
+    rows += [(p, "esm-helper.py") for p in pids(os.path.join(D, "scripts", "esm-helper.py"))]
+    return rows
+
+
 def start():
     subprocess.Popen([os.path.join(D, "ESM-Download.exe")], cwd=D, close_fds=True)
     for _ in range(60):
@@ -94,7 +102,7 @@ except Exception as e:
 
 try:
     probes.session_plant_absent(rpc, rec, stop, start, os.path.join(D, "scripts", "sessions.txt"),
-                                os.path.join(T, "plant"))
+                                os.path.join(T, "plant"), still_running=running_from_install)
 except Exception as e:
     rec("a planted job outside the folders is not in the queue after the restart", False,
         "the check could not run on this build: %s" % str(e)[:140])

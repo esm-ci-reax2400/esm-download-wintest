@@ -576,10 +576,16 @@ with sync_playwright() as pw:
     pgn.evaluate("document.querySelector('#btnStartAdd').click()")
     time.sleep(5)
     meth4, it4 = find_by_name("ui-now.bin")
+    # what he asked for is that the press started it: running now, or already finished because
+    # 1 MB is over before the look. Accepting only "active" made this fail on a fast runner.
     rec("Download now still starts at once, because he pressed it",
-        meth4 == "aria2.tellActive", "found in %s status=%s" % (meth4, (it4 or {}).get("status")))
-    rpc("aria2.remove", [(it4 or {}).get("gid")])
-    rpc("aria2.removeDownloadResult", [(it4 or {}).get("gid")])
+        meth4 in ("aria2.tellActive", "aria2.tellStopped") and (it4 or {}).get("status") in ("active", "complete"),
+        "found in %s status=%s" % (meth4, (it4 or {}).get("status")))
+    for _m in ("aria2.remove", "aria2.removeDownloadResult"):
+        try:
+            rpc(_m, [(it4 or {}).get("gid")])
+        except Exception:
+            pass
     pgn.close()
 
     bg = open(os.path.join(D, "extension-chrome", "background.js"), encoding="utf-8").read()

@@ -180,6 +180,7 @@ jobs:
           $up = $LASTEXITCODE
           if ($up -ne 0) { Add-Fail "suite tests/update.py failed (exit $up) - see out\update.log" }
           Copy-Item "$dir\scripts\helper.log" out\helper-final.log -ErrorAction SilentlyContinue
+          Copy-Item "$dir\scripts\start.log" out\start-final.log -ErrorAction SilentlyContinue
           $LASTEXITCODE | Out-File out\exit.txt
       - name: Uninstall
         if: always()
@@ -358,6 +359,7 @@ jobs:
             if ($code -ne 0) { Add-Fail "suite tests/$s.py failed (exit $code) in the reversed order - see out\$s.log" }
           }
           Copy-Item "$dir\scripts\helper.log" out\helper-final.log -ErrorAction SilentlyContinue
+          Copy-Item "$dir\scripts\start.log" out\start-final.log -ErrorAction SilentlyContinue
       - name: Consolidated results - every failure in one place
         if: always()
         shell: pwsh
