@@ -198,6 +198,13 @@ finally:
         open(SESSION, "w", encoding="utf-8").close()
     except OSError as e:
         print("could not put the queue file back: %s" % e)
+    # case A's whole point is a refusal, and the launcher writes that refusal into start.log.
+    # Those lines are correct there and they are not errors for anyone else, so this step takes
+    # them away with it: sweep checks start.log for errors, and it was failing on our own proof.
+    try:
+        open(LOG, "w", encoding="utf-8").close()
+    except OSError as e:
+        print("could not clear start.log: %s" % e)
     stop_ours()
 
 print("\n%d failed of %d" % (sum(1 for r in res if not r), len(res)), flush=True)

@@ -1,37 +1,85 @@
-"""Single-video send path as the extension does it: POST /download with the
-browser cookie string, real yt-dlp.exe, real file on disk."""
+"""Single-video send path exactly as the extension does it.
+
+The extension does not post a raw cookie: it hands the tab's cookie list to /session, gets an
+opaque token back, and posts the job with that token (extension-chrome/background.js:172-174).
+This suite used to post {"cookie": ...} to /download, a field that route ignores on purpose -
+so it proved nothing about cookies and would have stayed green if the whole session path broke.
+"""
 import json, os, sys, time, urllib.request
-D = os.environ["ESM_DIR"]; sec = open(os.path.join(D, "scripts", "secret.txt")).read().strip()
+
+D = os.environ["ESM_DIR"]
+sec = open(os.path.join(D, "scripts", "secret.txt")).read().strip()
 H = "http://127.0.0.1:6801"
 res = []
+
+
 def rec(n, ok, note=""):
-    res.append(ok); print(("PASS " if ok else "FAIL ") + n + (" - " + note if note else ""), flush=True)
+    res.append(ok)
+    print(("PASS " if ok else "FAIL ") + n + (" - " + note if note else ""), flush=True)
+
+
 def call(m, u, b=None):
     r = urllib.request.Request(H + u, data=json.dumps(b).encode() if b is not None else None, method=m,
                                headers={"X-ESM-Token": sec, "Content-Type": "application/json"})
     return json.loads(urllib.request.urlopen(r, timeout=60).read().decode() or "{}")
+
+
 T = os.path.join(os.environ.get("RUNNER_TEMP", "C:\\Temp"), "esm yt")
 os.makedirs(T, exist_ok=True)
+PT = "https://video.blender.org/w/4f9qYWd4X5gE1Ffr2knZGL"
+COOKIES = [{"name": "a", "value": "b", "domain": "video.blender.org", "path": "/",
+            "secure": True, "hostOnly": False},
+           {"name": "c", "value": "d", "domain": "video.blender.org", "path": "/",
+            "secure": True, "hostOnly": False}]
 
-def run(name, url, cookie, referer="", wait=240):
-    # nothing starts by itself any more: this asks for "download now" the way the app does
-    j = call("POST", "/download", {"url": url, "format": "best", "dir": T, "cookie": cookie, "referer": referer, "start": "now"})
-    job = j["job"]; t0 = time.time(); st = {}
-    while time.time() - t0 < wait:
+
+def set_login(on):
+    call("POST", "/settings", {"browserLogin": "1" if on else "0"})
+
+
+def session_for(url, cookies):
+    return call("POST", "/session", {"url": url, "cookies": cookies}).get("token") or ""
+
+
+def run(name, url, cookies, referer="", wait=240, count=True):
+    # the extension's own path: cookie list -> /session -> token -> /download
+    tok = session_for(url, cookies) if cookies else ""
+    body = {"url": url, "format": "best", "dir": T, "referer": referer, "start": "now"}
+    if tok:
+        body["session"] = tok
+    j = call("POST", "/download", body)
+    job = j.get("job") or ""
+    t0 = time.time()
+    st = {}
+    while job and time.time() - t0 < wait:
         time.sleep(3)
         jobs = {x["job"]: x for x in call("GET", "/download/jobs")["jobs"]}
         st = jobs.get(job, {})
-        if st.get("status") in ("finished", "error", "cancelled"): break
+        if st.get("status") in ("finished", "error", "cancelled"):
+            break
     p = st.get("path", "")
     ok = st.get("status") == "finished" and p and os.path.isfile(p) and os.path.getsize(p) > 0
-    rec(name, ok, "%s %s %s" % (st.get("status"), (st.get("reason") or st.get("error") or "")[:160], os.path.getsize(p) if ok else ""))
+    line = "%s %s %s" % (st.get("status"), (st.get("detail") or st.get("reason") or st.get("error") or "")[:160],
+                         os.path.getsize(p) if ok else "")
+    if count:
+        rec(name, ok, line)
+    else:
+        print(("INFO " if ok else "INFO-failed ") + name + " - " + line, flush=True)
     return st
 
-PT = "https://video.blender.org/w/4f9qYWd4X5gE1Ffr2knZGL"
-run("single video with browser cookies string (PeerTube)", PT, "a=b; c=d", PT)
+
+# the session path only answers while the browser-login switch is on, which is how the
+# extension's own handoff works: no switch, no token, and the job would carry no cookie at all
+set_login(True)
+tok = session_for(PT, COOKIES)
+rec("the extension's cookie list becomes a session token", bool(tok), "token length %d" % len(tok))
+run("single video with a browser session (PeerTube)", PT, COOKIES, PT)
+set_login(False)
 run("single video without cookies (PeerTube)", PT, "")
-# informational: a real YouTube watch URL with a cookie string like the extension sends
-yt = run("single YouTube watch URL via extension path (info)", "https://www.youtube.com/watch?v=jNQXAC9IVRw",
-         "CONSENT=YES+1; PREF=f6=40000000", "https://www.youtube.com/watch?v=jNQXAC9IVRw")
-print("\n%d/%d passed" % (sum(res), len(res)))
-sys.exit(0)
+# informational: a real YouTube watch URL, the path the extension takes on YouTube
+run("single YouTube watch URL via extension path (info)", "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+    [{"name": "CONSENT", "value": "YES+1", "domain": "youtube.com", "path": "/",
+      "secure": True, "hostOnly": False}], "https://www.youtube.com/watch?v=jNQXAC9IVRw", count=False)
+
+print("\n%d failed of %d" % (sum(1 for r in res if not r), len(res)), flush=True)
+sys.exit(1 if any(not r for r in res) else 0)

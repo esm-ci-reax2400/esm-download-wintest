@@ -112,6 +112,10 @@ jobs:
           $pa = $LASTEXITCODE
           Get-Content out\pageadd.log | Write-Host
           if ($pa -ne 0) { Add-Fail "suite tests/pageadd.py failed (exit $pa) - see out\pageadd.log" }
+          python tests/nonascii.py > out\nonascii.log 2>&1
+          $na = $LASTEXITCODE
+          Get-Content out\nonascii.log -Encoding utf8 | Write-Host
+          if ($na -ne 0) { Add-Fail "suite tests/nonascii.py failed (exit $na) - see out\nonascii.log" }
           python tests/ui.py 2>&1 | Tee-Object -FilePath out\ui.log
           python tests/picker.py 2>&1 | Tee-Object -FilePath out\picker.log
           "ui exit: $LASTEXITCODE" | Tee-Object -FilePath out\ui-exit.txt -Append

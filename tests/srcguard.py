@@ -119,5 +119,133 @@ if NSI:
 else:
     rec("installer/esm-setup.nsi is in the checkout", False, "not found from " + os.getcwd())
 
+# --- the field names the harness posts are the field names the route reads
+# A test that posts {"base": ...} to a route that reads "path" proves nothing: the route
+# ignores it and the test's own follow-up is the only thing that could notice, and it usually
+# cannot - that is how /mkdir and /batchadd both shipped with the wrong field name and stayed
+# green. This map is written by reading each route's handler in esm-helper.py, not inferred
+# from the source, and it is checked in both directions: a field the harness posts that the
+# route never reads fails, and a field in this map that no longer appears in the helper fails
+# as a stale entry after a rename. None means the handler takes the whole body.
+import ast
+import glob
+
+POST_FIELDS = {
+    "/add": {"url", "opts", "torrent", "metalink"},
+    "/batchadd": {"items", "folder", "start", "dir"},
+    "/mkdir": {"path", "name"},
+    "/openpath": {"path"},
+    "/file/open": {"path", "how"},
+    "/file/delete": {"path"},
+    "/import": None,
+    "/refresh": {"gid"},
+    "/torrent/select": {"gid", "files", "start"},
+    "/settings": {"proxy", "user", "pass", "dupPolicy", "baseDir", "watchDir", "videoDir",
+                  "browserLogin", "autoUpdate", "quotaMB", "afterAll", "autoSum",
+                  "seriesTemplate", "autoNext", "clipWatch", "categories"},
+    "/download": {"url", "format", "name", "playlist", "dir", "session", "referer", "start",
+                  "subs", "sublangs", "subonly", "clipstart", "clipend", "queue", "items",
+                  "numbered", "proxy", "user", "pass"},
+    "/download/action": {"job", "action"},
+    "/win/open": {"mode", "src", "id", "minimized"},
+    "/win/act": {"src", "id", "op", "value"},
+    "/session": {"url", "cookies", "cookie"},
+    "/session/take": {"url"},
+    "/session/cookie": {"session", "url"},
+    "/probe": {"url", "session"},
+    "/grab": {"url", "referer", "session"},
+    "/manga/analyze": {"url", "session"},
+    "/manga/start": {"series", "chapters", "mode", "session"},
+    "/autostart": {"enabled"},
+    "/popup": {"route", "folder", "items", "url", "name", "referer", "format", "height"},
+    "/popup/close": set(),
+    "/appwindow": set(),
+    "/tray/test": set(),
+    "/engine/update": {"kind"},
+    "/engine/verify": set(),
+    "/app/update/check": set(),
+    "/app/update/apply": set(),
+    "/queue/": None,
+}
+
+
+def allowed_for(route):
+    """The fields this route reads, None for any, or the string "unmapped"."""
+    if route in POST_FIELDS:
+        return POST_FIELDS[route]
+    for k in POST_FIELDS:
+        if k.endswith("/") and route.startswith(k):
+            return POST_FIELDS[k]
+    return "unmapped"
+
+
+def unknown_fields(route, keys):
+    """The keys this route would silently ignore. This is the whole check."""
+    ok = allowed_for(route)
+    if ok == "unmapped" or ok is None:
+        return set()
+    return {k for k in keys if k not in ok}
+
+
+# every POST route the helper answers has to be in the map, or a route can be added and never
+# be checked at all
+post_section = section(H, "def _do_POST", "def log_message")
+routes = set(re.findall(r'path == "(/[^"]*)"', post_section))
+for grp in re.findall(r'path in \(([^)]*)\)', post_section):
+    routes.update(re.findall(r'"(/[^"]*)"', grp))
+if '.startswith("/queue/")' in post_section:
+    routes.add("/queue/")
+unmapped = sorted(r for r in routes if allowed_for(r) == "unmapped")
+rec("every POST route the helper answers is in the field map",
+    not unmapped, "unmapped: %s | %d routes" % (unmapped, len(routes)))
+
+# a field in the map that no longer appears in the helper is a rename nobody followed
+stale = []
+for route, fields in POST_FIELDS.items():
+    if fields is None:
+        continue
+    if '"%s"' % route not in H and route != "/queue/":
+        stale.append("route " + route)
+    for f in sorted(fields):
+        if '"%s"' % f not in H:
+            stale.append(route + "." + f)
+rec("no field in the map has gone stale in the helper",
+    not stale, "stale: %s" % stale[:8] if stale else "%d fields" % sum(len(v) for v in POST_FIELDS.values() if v))
+
+# every literal body the harness posts, checked against the route it posts to
+sites = []
+for fn in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), "*.py"))):
+    try:
+        tree = ast.parse(open(fn, encoding="utf-8").read())
+    except SyntaxError as e:
+        rec("the harness file %s parses" % os.path.basename(fn), False, str(e)[:120])
+        continue
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        consts = [a.value for a in node.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+        bodies = [a for a in node.args if isinstance(a, ast.Dict)]
+        for r in consts:
+            if not r.startswith("/") or allowed_for(r) == "unmapped":
+                continue
+            for b in bodies:
+                keys = [k.value for k in b.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)]
+                if not keys:
+                    continue
+                sites.append((os.path.basename(fn), node.lineno, r, keys))
+bad = [(f, ln, r, sorted(unknown_fields(r, keys))) for f, ln, r, keys in sites if unknown_fields(r, keys)]
+rec("the harness posts only fields the route reads",
+    not bad, "checked %d call sites; wrong: %s" % (len(sites), bad[:6]))
+rec("the check looked at a real number of call sites",
+    len(sites) >= 20, "%d call sites with a literal body" % len(sites))
+
+# and the check has to be able to fail: the two names that shipped wrong are its proof
+rec("the check catches the field name /mkdir never read",
+    unknown_fields("/mkdir", {"base"}) == {"base"}, str(sorted(unknown_fields("/mkdir", {"base"}))))
+rec("the check catches the field name /batchadd never read",
+    unknown_fields("/batchadd", {"out_dir"}) == {"out_dir"}, str(sorted(unknown_fields("/batchadd", {"out_dir"}))))
+rec("the check accepts the field names those routes do read",
+    not unknown_fields("/mkdir", {"path", "name"}) and not unknown_fields("/batchadd", {"items", "folder", "start", "dir"}))
+
 print("\n%d failed of %d" % (sum(1 for r in res if not r), len(res)), flush=True)
 sys.exit(1 if any(not r for r in res) else 0)

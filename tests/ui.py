@@ -466,7 +466,11 @@ with sync_playwright() as pw:
 
     # --- nothing starts by itself: an add waits until he presses Start queue or Resume ---
     def find_by_name(nm):
-        for meth, args in (("aria2.tellActive", []), ("aria2.tellWaiting", [0, 200])):
+        # tellStopped matters: this download is 1 MB and finishes in under a second, so by the
+        # time a check looks it is neither active nor waiting - it is done, which is the result
+        # the Resume check is trying to prove. Without it the check failed on a job that worked.
+        for meth, args in (("aria2.tellActive", []), ("aria2.tellWaiting", [0, 200]),
+                           ("aria2.tellStopped", [0, 200])):
             for it in (rpc(meth, args).get("result") or []):
                 p_ = ((it.get("files") or [{}])[0].get("path") or "")
                 if p_.replace("\\", "/").endswith(nm):
@@ -506,10 +510,16 @@ with sync_playwright() as pw:
     pgn.evaluate("document.querySelector('#btnResume').click()")
     time.sleep(5)
     meth3, it3 = find_by_name("ui-wait.bin")
-    rec("pressing Resume starts the waiting download", meth3 == "aria2.tellActive",
-        "found in %s status=%s" % (meth3, (it3 or {}).get("status")))
-    rpc("aria2.remove", [(it3 or {}).get("gid")])
-    rpc("aria2.removeDownloadResult", [(it3 or {}).get("gid")])
+    st3 = (it3 or {}).get("status")
+    # what has to be proved is that it left the waiting list because his press started it:
+    # running now, or already finished because 1 MB is over before the next look
+    rec("pressing Resume starts the waiting download",
+        meth3 in ("aria2.tellActive", "aria2.tellStopped") and st3 in ("active", "complete"),
+        "found in %s status=%s" % (meth3, st3))
+    g3 = (it3 or {}).get("gid")
+    if g3:
+        rpc("aria2.remove", [g3])
+        rpc("aria2.removeDownloadResult", [g3])
     # the explicit exception still starts at once
     pgn.evaluate("document.querySelector('#btnAdd').click()")
     pgn.wait_for_selector("#addUrl", state="visible", timeout=10000)

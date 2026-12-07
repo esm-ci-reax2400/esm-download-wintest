@@ -43,7 +43,10 @@ for _ in range(150):
     last = next((x for x in jobs if x["job"] == job), {})
     if last.get("status") in ("finished", "error", "cancelled"): break
 p = last.get("path") or ""
-rec("yt-dlp.exe video download finished", last.get("status") == "finished" and os.path.exists(p) and os.path.getsize(p) > 100000, "%s %s %s" % (last.get("status"), p, last.get("size")))
+# the reason goes into the line: an error with no text is exactly what a dead output reader
+# used to leave behind, and a FAIL that says only "error" cannot tell anyone which it was
+rec("yt-dlp.exe video download finished", last.get("status") == "finished" and os.path.exists(p) and os.path.getsize(p) > 100000,
+    "%s %s %s | %s" % (last.get("status"), p, last.get("size"), (last.get("detail") or last.get("raw") or "")[:220]))
 # progress window opens (browser app window)
 w = call("POST", "/win/open", {"mode": "progress", "src": "aria", "id": g, "minimized": False}); rec("open progress window call", bool(w.get("ok", True)) and "_err" not in w, str(w)[:120])
 time.sleep(3)
