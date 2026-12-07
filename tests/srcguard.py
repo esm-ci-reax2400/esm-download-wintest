@@ -66,6 +66,22 @@ rec("an unreadable session file is kept aside, not deleted",
     'SESSION + ".bak"' in L and "os.replace(SESSION, SESSION" in L)
 rec("an old helper is reported instead of doubled", "old_version_running" in L and "port_answers" in L)
 
+# --- the batch door
+ba = section(H, "def batch_add(", "CLIP = {")
+rec("batch_add checks the folder against the download roots before it makes it",
+    -1 < ba.find("in_download_roots(base)") < ba.find("os.makedirs"),
+    "check at %d, makedirs at %d" % (ba.find("in_download_roots(base)"), ba.find("os.makedirs")))
+rec("the /batchadd route passes the caller's folder into batch_add from the field the app sends",
+    re.search(r'batch_add\(\s*d\.get\("items"\)[^\n]*d\.get\("dir"\)', H) is not None)
+ADDPATH = os.path.join(os.getcwd(), "tests", "addpath.py")
+if os.path.isfile(ADDPATH):
+    A = open(ADDPATH, encoding="utf-8").read()
+    posts = [l for l in A.splitlines() if 'post("/batchadd"' in l]
+    rec("every /batchadd call in the harness sends a field the helper reads",
+        bool(posts) and all('"dir"' in l or '"folder"' in l for l in posts), "%d calls" % len(posts))
+else:
+    rec("tests/addpath.py is in the checkout", False, "not found from " + os.getcwd())
+
 # --- the installer
 if NSI:
     deletes = [l for l in NSI.splitlines() if l.strip().startswith("Delete ")]

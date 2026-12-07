@@ -120,11 +120,39 @@ rec("a sibling folder whose name starts with the root's name is refused",
     (j or {}).get("ok") is False and "outside" in str((j or {}).get("error")), str(j)[:140])
 rec("and nothing was created there", not os.path.exists(sibling), sibling)
 
-# /batchadd is a second door and takes a folder too
-code, j = post("/batchadd", {"items": [{"url": src}], "out_dir": sibling})
+# /batchadd is a second door and takes a folder too. The field is "dir" - the name the app's
+# batch dialog sends. This case passed for the wrong reason once: it posted "out_dir", the
+# helper reads no such field, the batch landed in the default folder, and the assertion read
+# ok/error on a request that never carried the folder at all.
+code, j = post("/batchadd", {"items": [{"url": src}], "dir": sibling})
 rec("/batchadd refuses an outside folder",
     (j or {}).get("ok") is False and "outside" in str((j or {}).get("error")), str(j)[:140])
 rec("/batchadd created nothing there either", not os.path.exists(sibling), sibling)
+
+# the folder field is a name inside the batch root, never a path that climbs out of it
+climb = os.path.join(HOME, "Downloads", "escaped-batch")
+code, j = post("/batchadd", {"items": [{"url": src}], "dir": DEFAULT_DIR, "folder": "..\\..\\escaped-batch"})
+rec("/batchadd refuses a folder name that climbs out",
+    (j or {}).get("ok") is False and "not a name inside" in str((j or {}).get("error")), str(j)[:140])
+rec("and that batch created nothing outside the root", not os.path.exists(climb), climb)
+
+# the same door inside the roots still works: a fresh folder is made and the link goes in
+binside = os.path.join(DEFAULT_DIR, "esm-batch-%d" % int(time.time()))
+code, j = post("/batchadd", {"items": [{"url": src}], "dir": binside, "start": False})
+rec("/batchadd adds into a fresh folder inside the roots",
+    (j or {}).get("ok") is True and (j or {}).get("added") == 1 and os.path.isdir(binside),
+    str(j)[:140])
+for g in ((j or {}).get("gids") or []):
+    for m in ("aria2.remove", "aria2.removeDownloadResult"):
+        try:
+            aria(m, [g])
+        except Exception:
+            pass
+if os.path.isdir(binside):
+    try:
+        os.rmdir(binside)
+    except OSError:
+        pass
 
 # the torrent door obeys the same rule, and the message proves the refusal came from the
 # folder rule rather than from the dummy torrent below
