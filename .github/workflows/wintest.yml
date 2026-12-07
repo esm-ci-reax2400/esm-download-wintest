@@ -62,6 +62,10 @@ jobs:
           $r3 = $LASTEXITCODE
           Get-Content out\round3.log | Write-Host
           if ($r3 -ne 0) { throw "tests/round3.py failed (exit $r3) - see out\round3.log" }
+          python tests/audit_stub.py > out\audit_stub.log 2>&1
+          $as = $LASTEXITCODE
+          Get-Content out\audit_stub.log | Write-Host
+          if ($as -ne 0) { throw "tests/audit_stub.py failed (exit $as) - see out\audit_stub.log" }
           python tests/srcguard.py > out\srcguard.log 2>&1
           $sg = $LASTEXITCODE
           Get-Content out\srcguard.log | Write-Host
