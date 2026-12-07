@@ -61,7 +61,9 @@ try:
 except Exception:
     audit = {}
 check("B13 the audit reports what it checked", isinstance(audit.get("checked"), int),
-      "checked=%s probe=%s" % (audit.get("checked"), audit.get("probe")))
+      "checked=%s probe=%s moved=%s roots=%s paths=%s flagged=%s errors=%s"
+      % (audit.get("checked"), audit.get("probe"), audit.get("moved"), audit.get("roots"),
+         audit.get("paths"), audit.get("flagged"), audit.get("errors")))
 still = rpc("aria2.tellStatus", [gid, ["gid"]]) if gid else {}
 gone = not (isinstance(still, dict) and still.get("result"))
 check("B13 a job whose path is outside the roots is taken off the queue", gone)
