@@ -54,6 +54,10 @@ jobs:
           Get-Content out\addpath.log | Write-Host
           "addpath exit: $addp" | Out-File out\addpath-exit.txt
           if ($addp -ne 0) { throw "tests/addpath.py failed (exit $addp) - see out\addpath.log" }
+          python tests/launcher_ident.py > out\launcher_ident.log 2>&1
+          $li = $LASTEXITCODE
+          Get-Content out\launcher_ident.log | Write-Host
+          if ($li -ne 0) { throw "tests/launcher_ident.py failed (exit $li) - see out\launcher_ident.log" }
           python tests/matrix.py 2>&1 | Tee-Object -FilePath out\matrix.log
           python tests/features.py 2>&1 | Tee-Object -FilePath out\features.log
           "features exit: $LASTEXITCODE" | Tee-Object -FilePath out\features-exit.txt -Append
