@@ -112,8 +112,15 @@ rec("proxy, user and pass are stored sealed", sealed == ["proxy", "user", "pass"
 
 # 2. the app still reports the login it holds, and the engine has it
 s = call("GET", "/settings")
-rec("settings report the saved login", s.get("hasPass") is True and s.get("user") == USER and s.get("proxy") == PROXY,
-    json.dumps({k: s.get(k) for k in ("hasPass", "user", "proxy")})[:140])
+# The window has to show what is set without handing the password back to anything that can
+# read the reply: the proxy keeps its scheme, user and host, and its password becomes ***.
+# This check used to demand the plain password, which was the defect, not the contract.
+shown = str(s.get("proxy") or "")
+masked_ok = ("://" in shown and "@" in shown and "S3cr3t-Pr0xy" not in shown
+             and shown.endswith("@127.0.0.1:9") and "esmproxy" in shown)
+rec("settings report the saved login, with the proxy password masked",
+    s.get("hasPass") is True and s.get("user") == USER and masked_ok,
+    json.dumps({k: s.get(k) for k in ("hasPass", "user", "proxy")})[:200])
 px, us, pw = engine_creds()
 rec("the engine carries the proxy and the login", proxy_ok(px) and us == USER and pw == PASS,
     json.dumps({"proxy": px, "user": us, "pass_len": len(pw)})[:140])
