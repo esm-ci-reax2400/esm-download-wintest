@@ -38,7 +38,9 @@ try:
     # rule instead of relying on the clock.
     _SET_BEFORE = hcall("GET", "/settings").get("settings") or {}
     hcall("POST", "/settings", {"baseDir": base})
+    probes.audit_roots_cover(hcall, rec, base)
     probes.audit_keeps_live_job_in_root(hcall, rpcd, rec, os.path.join(base, "audit"))
+    probes.audit_keeps_paused_job_in_root(hcall, rpcd, rec, os.path.join(base, "audit"))
 
     sums = {}
     for line in urllib.request.urlopen(RAW + "SHA256SUMS.txt").read().decode().splitlines():

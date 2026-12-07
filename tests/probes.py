@@ -34,6 +34,46 @@ def audit_keeps_live_job_in_root(hcall, rpc, rec, folder, url="https://proof.ovh
             pass
 
 
+def audit_roots_cover(hcall, rec, folder):
+    """The folder this suite downloads into has to be one the audit calls a download root.
+    Otherwise every job in it is an escape and the pass stops it."""
+    try:
+        a = hcall("GET", "/audit")
+    except Exception as e:
+        rec("the audit reports this suite's download folder as a root", False,
+            "this build did not answer /audit: %s" % str(e)[:140])
+        return False
+    def norm(p):
+        return os.path.normcase(os.path.abspath(str(p))).rstrip("\\/")
+    f = norm(folder)
+    roots = [str(r) for r in (a.get("roots") or [])]
+    inside = [r for r in roots if f == norm(r) or f.startswith(norm(r) + os.sep)]
+    rec("the audit reports this suite's download folder as a root", bool(inside), "roots: %s" % roots[:3])
+    return bool(inside)
+
+
+def audit_keeps_paused_job_in_root(hcall, rpc, rec, folder,
+                                   url="http://10.255.255.1/esm-audit-probe.bin"):
+    """A paused job inside a declared root must survive a pass. The pass takes out a paused job
+    that points outside the folders, so this is the same job inside them, and the link is not
+    routable on purpose: nothing downloads while the pass runs."""
+    os.makedirs(folder, exist_ok=True)
+    g = rpc("aria2.addUri", [[url], {"dir": folder, "out": "esm-audit-paused.bin", "pause": "true"}])["result"]
+    try:
+        a = hcall("GET", "/audit")
+        waiting = [x["gid"] for x in rpc("aria2.tellWaiting", [0, 500, ["gid", "status"]])["result"]]
+        ok = g in waiting
+        rec("a paused job inside the declared download folder survives a session audit pass", ok,
+            "paused outside %d, flagged %s" % (len(a.get("paused_outside") or []), (a.get("flagged") or [])[:2]))
+        return ok
+    finally:
+        for m in ("aria2.remove", "aria2.removeDownloadResult"):
+            try:
+                rpc(m, [g])
+            except Exception:
+                pass
+
+
 def session_plant_absent(rpc, rec, stop, start, sess_path, plant_dir, name="sanitise-plant.dat"):
     """A job planted in the session file, pointing outside the download folders, must not be in
     the queue after a restart. This is the launcher's scrub seen from outside, which is the only
@@ -42,8 +82,17 @@ def session_plant_absent(rpc, rec, stop, start, sess_path, plant_dir, name="sani
     stop()
     with open(sess_path, "w", encoding="utf-8") as f:
         f.write("https://proof.ovh.net/files/1Mb.dat\n  dir=%s\n  out=%s\n" % (plant_dir, name))
-    rec("the test wrote a session file with one job outside the download folders",
-        os.path.exists(sess_path), sess_path)
+    # the precondition: the block has to be in the file the engine reads, with the outside folder
+    # and the name, before the restart. Without it the check would pass on a build that simply
+    # never wrote the entry. The block is written by the test and not by the app because there is
+    # no clean way to ask a test install to save its session: stopping it is a kill, and a killed
+    # engine saves nothing.
+    try:
+        txt = open(sess_path, encoding="utf-8", errors="replace").read()
+    except OSError:
+        txt = ""
+    rec("the session file holds the outside job before the restart",
+        ("dir=" + plant_dir) in txt and name in txt, "%d bytes" % len(txt))
     ok = start()
     rec("the app starts on a session file holding a planted job", ok, "")
     left = []
@@ -57,4 +106,19 @@ def session_plant_absent(rpc, rec, stop, start, sess_path, plant_dir, name="sani
         except Exception as e:
             left.append("error: " + str(e)[:60])
     rec("a planted job outside the folders is not in the queue after the restart", not left, str(left)[:160])
-    return not left
+    # and nothing else points into that folder either: the queue is compared by where its jobs
+    # write, not by gid, because a restart gives a replayed job a new gid
+    stray = []
+    for meth, args in (("aria2.tellActive", [["gid", "files"]]),
+                       ("aria2.tellWaiting", [0, 500, ["gid", "files"]]),
+                       ("aria2.tellStopped", [0, 500, ["gid", "files"]])):
+        try:
+            for d in rpc(meth, args)["result"]:
+                for f in d.get("files") or []:
+                    pth = os.path.normcase(str(f.get("path") or ""))
+                    if pth and pth.startswith(os.path.normcase(plant_dir) + os.sep):
+                        stray.append(meth.split(".")[1] + ":" + pth)
+        except Exception:
+            pass
+    rec("no job in the queue writes into the planted folder after the restart", not stray, str(stray[:3])[:160])
+    return not left and not stray

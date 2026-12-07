@@ -125,6 +125,11 @@ jobs:
           $ft = $LASTEXITCODE
           "features exit: $ft" | Tee-Object -FilePath out\features-exit.txt -Append
           if ($ft -ne 0) { Add-Fail "suite tests/features.py failed (exit $ft) - see out\features.log" }
+          # the same claim features.py makes about itself, asked from outside it
+          python tests/settings_state.py > out\settings_state.log 2>&1
+          $ss = $LASTEXITCODE
+          Get-Content out\settings_state.log | Write-Host
+          if ($ss -ne 0) { Add-Fail "suite tests/settings_state.py failed (exit $ss) - the settings were not back after features.py" }
           python tests/secrets_dpapi.py 2>&1 | Tee-Object -FilePath out\secrets.log
           $sd = $LASTEXITCODE
           "secrets exit: $sd" | Tee-Object -FilePath out\secrets-exit.txt -Append
@@ -341,7 +346,7 @@ jobs:
           # the order below is the reverse of the job above: the suites that the main job runs
           # last run first, so whatever they used to inherit is not there
           $suites = @('update','manga_sec','manga','blkomlive','sweep','ytsend','blext','picker','ui',
-                      'nonascii','pageadd','stagebc','secrets_dpapi','features','matrix','manifest_guard',
+                      'nonascii','pageadd','stagebc','secrets_dpapi','settings_state','features','matrix','manifest_guard',
                       'oldproof','ffmpegwait','engineact','dlrefuse','srcguard','audit_stub','round3','launcher_ident','addpath','gate')
           foreach ($s in $suites) {
             $sw = [Diagnostics.Stopwatch]::StartNew()

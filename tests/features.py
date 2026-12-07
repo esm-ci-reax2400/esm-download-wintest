@@ -29,8 +29,10 @@ T = os.path.join(os.environ.get("RUNNER_TEMP", "C:\\Temp"), "esm feat"); os.make
 # writes, and the session audit stops the downloads it finds there.
 _s0 = call("GET", "/settings")
 _BEFORE = _s0.get("settings") or _s0 or {}
-_KEEP = ("categories", "dupPolicy", "baseDir", "watchDir", "videoDir", "seriesTemplate", "autoNext",
-         "browserLogin", "quotaMB")
+# only what this suite changes. GET /settings reports some settings as booleans and masks the
+# proxy, and save_settings stores what it is given as a string, so posting a whole snapshot back
+# would write "True" where the app expects "1". These four are strings in both directions.
+_KEEP = ("categories", "dupPolicy", "baseDir", "watchDir")
 def _restore():
     try:
         call("POST", "/settings", {k: _BEFORE[k] for k in _KEEP if k in _BEFORE})
