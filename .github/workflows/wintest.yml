@@ -44,6 +44,7 @@ jobs:
           python tests/wintest.py 2>&1 | Tee-Object -FilePath out\wintest.log
           python tests/matrix.py 2>&1 | Tee-Object -FilePath out\matrix.log
           python tests/features.py 2>&1 | Tee-Object -FilePath out\features.log
+          python tests/picker.py 2>&1 | Tee-Object -FilePath out\picker.log
           "features exit: $LASTEXITCODE" | Tee-Object -FilePath out\features-exit.txt -Append
           python tests/secrets_dpapi.py 2>&1 | Tee-Object -FilePath out\secrets.log
           "secrets exit: $LASTEXITCODE" | Tee-Object -FilePath out\secrets-exit.txt -Append
