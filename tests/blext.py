@@ -143,7 +143,7 @@ from playwright.sync_api import sync_playwright
 
 with sync_playwright() as pw:
     ctx = pw.chromium.launch_persistent_context(
-        profile, channel="msedge", headless=True,
+        profile, channel="msedge", headless=False,
         args=["--no-first-run", "--no-default-browser-check",
               "--disable-extensions-except=" + EXT, "--load-extension=" + EXT])
     pg = ctx.new_page()
@@ -156,6 +156,25 @@ with sync_playwright() as pw:
     pg.route("https://www.blkom.com/**", handler)
     pg.goto("https://www.blkom.com/anime/" + SLUG, wait_until="load")
     pg.wait_for_timeout(2500)
+    pg.evaluate("""() => {
+      window.__seen = {vis: [], blur: 0};
+      document.addEventListener('visibilitychange', () => window.__seen.vis.push(document.visibilityState));
+      window.addEventListener('blur', () => { window.__seen.blur += 1; });
+    }""")
+    sw = None
+    for _ in range(20):
+        if ctx.service_workers:
+            sw = ctx.service_workers[0]
+            break
+        pg.wait_for_timeout(500)
+    if sw:
+        sw.evaluate("""() => {
+          globalThis.__act = []; globalThis.__focus = []; globalThis.__mine = null;
+          chrome.tabs.onActivated.addListener((a) => { globalThis.__act.push([a.tabId, a.windowId]); });
+          chrome.windows.onFocusChanged.addListener((id) => { globalThis.__focus.push(id); });
+          chrome.tabs.query({active:true,lastFocusedWindow:true}, (t) => { globalThis.__mine = t[0] ? t[0].windowId : null; });
+        }""")
+    rec("activation recorder is running", sw is not None, "service worker attached" if sw else "no service worker")
     pg.screenshot(path=os.path.join(OUT, "blext-anime.png"))
 
     got = pg.evaluate("""() => {
@@ -197,7 +216,26 @@ with sync_playwright() as pw:
                 except Exception:
                     app = None
             if app or "لم أجد" in status or "تعذر" in status:
+                snap = pg.evaluate("() => ({state: document.visibilityState, url: location.href, seen: window.__seen || null})")
                 break
+        rec("his page was never hidden while the episodes were read",
+            bool(snap) and not [v for v in (snap["seen"]["vis"] if snap["seen"] else []) if v != "visible"],
+            json.dumps(snap and snap["seen"])[:200])
+        rec("his page never lost focus while the episodes were read",
+            bool(snap) and snap["seen"] and snap["seen"]["blur"] == 0,
+            "blur events=%s" % (snap["seen"]["blur"] if snap and snap["seen"] else "?"))
+        rec("his page is still the page he sees", bool(snap) and snap["state"] == "visible" and snap["url"].endswith("/anime/" + SLUG),
+            json.dumps(snap and {"state": snap["state"], "url": snap["url"]})[:200])
+        if sw:
+            mine = sw.evaluate("() => globalThis.__mine")
+            acts = sw.evaluate("() => globalThis.__act || []")
+            focus = sw.evaluate("() => globalThis.__focus || []")
+            rec("no episode page was ever made the active tab in his window",
+                not [a for a in acts if a[1] == mine], "activations in his window=%s" % json.dumps([a for a in acts if a[1] == mine])[:200])
+            rec("the browser never moved the focus off his window",
+                all(f in (mine, -1) for f in focus), "focus events=%s mine=%s" % (json.dumps(focus)[:160], mine))
+            left = sw.evaluate("""() => new Promise(r => chrome.tabs.query({}, t => r(t.map(x => x.url || '').filter(u => u.indexOf('/watch/') >= 0))))""")
+            rec("no episode page was left open", not left, json.dumps(left)[:200])
         pg.screenshot(path=os.path.join(OUT, "blext-panel.png"))
         ver = pg.evaluate("""() => {
           const host = [...document.documentElement.children].find(e => e.shadowRoot && e.shadowRoot.querySelector('#ver'));
@@ -207,7 +245,8 @@ with sync_playwright() as pw:
           const host = [...document.documentElement.children].find(e => e.shadowRoot && e.shadowRoot.querySelector('#go'));
           return host ? host.shadowRoot.querySelector('#go').textContent : '';
         }""")
-        rec("panel shows the extension version", "1.7.2" in ver, ver[:60])
+        man = json.loads(open(os.path.join(EXT, "manifest.json"), encoding="utf-8").read())
+        rec("panel shows the extension version", man["version"] in ver, "%s (manifest %s)" % (ver[:40], man["version"]))
         rec("a check that never clears is reported as a check",
             "فحص متصفح" in status or "فحص" in status, status[:300])
         rec("the panel never calls a browser check 'no links found'",
