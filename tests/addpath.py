@@ -112,6 +112,44 @@ rec("a folder that does not exist is refused", (j or {}).get("ok") is False, str
 code, j = post("/add", {"url": src}, token=False)
 rec("/add without the token is refused", code == 403, "status %s" % code)
 
+# the separator case: "ESM Download2" starts with "ESM Download" as text but is another
+# folder, so it must not count as inside
+sibling = DEFAULT_DIR + "2"
+code, j = post("/add", {"url": src, "opts": {"dir": sibling, "pause": "true"}})
+rec("a sibling folder whose name starts with the root's name is refused",
+    (j or {}).get("ok") is False and "outside" in str((j or {}).get("error")), str(j)[:140])
+rec("and nothing was created there", not os.path.exists(sibling), sibling)
+
+# /batchadd is a second door and takes a folder too
+code, j = post("/batchadd", {"items": [{"url": src}], "out_dir": sibling})
+rec("/batchadd refuses an outside folder",
+    (j or {}).get("ok") is False and "outside" in str((j or {}).get("error")), str(j)[:140])
+rec("/batchadd created nothing there either", not os.path.exists(sibling), sibling)
+
+# the torrent door obeys the same rule, and the message proves the refusal came from the
+# folder rule rather than from the dummy torrent below
+code, j = post("/add", {"torrent": "ZDQ6aW5mbw==", "opts": {"dir": sibling}})
+rec("the torrent path refuses an outside folder",
+    (j or {}).get("ok") is False and "outside" in str((j or {}).get("error")), str(j)[:140])
+
+# a folder inside the roots that does not exist yet IS created: the old test passed for the
+# wrong reason, because its path was outside the roots and never reached this code
+fresh = os.path.join(DEFAULT_DIR, "esm-fresh-%d" % int(time.time()))
+code, j = post("/add", {"url": src, "opts": {"dir": fresh, "pause": "true"}})
+rec("a missing folder inside the roots is created",
+    (j or {}).get("ok") is True and os.path.isdir(fresh), str(j)[:140])
+if (j or {}).get("ok"):
+    for m in ("aria2.remove", "aria2.removeDownloadResult"):
+        try:
+            aria(m, [j["gid"]])
+        except Exception:
+            pass
+if os.path.isdir(fresh):
+    try:
+        os.rmdir(fresh)
+    except OSError:
+        pass
+
 # one real download into the default folder, left there for the uninstall check
 code, j = post("/add", {"url": src, "opts": {"out": "esm-uninstall-check.txt", "dir": DEFAULT_DIR}})
 kept = ""

@@ -34,15 +34,32 @@ st, body, hdrs = get("/")
 cc = (hdrs.get("Cache-Control") or "").lower()
 check("B29 the page that injects the secret says no-store", "no-store" in cc, cc or "(no header)")
 
-before = get("/app/version", token=SECRET)[1]
+# /app/version does not carry EXT_SEEN, so comparing it could never fail. /settings does:
+# a tokenless POST that claims an extension version must leave that field exactly as it was.
+before = get("/settings", token=SECRET)[1]
+check("C14 the compared route really carries extVersion",
+      "extVersion" in before, before[:160])
 try:
     req = urllib.request.Request(BASE + "/settings", data=b"{}", method="POST")
     req.add_header("X-ESM-Ext", "99.99.99")
     urllib.request.urlopen(req, timeout=10)
 except urllib.error.HTTPError:
     pass
-after = get("/app/version", token=SECRET)[1]
-check("C14 an unauthenticated POST changes nothing", before == after)
+after = get("/settings", token=SECRET)[1]
+check("C14 an unauthenticated POST changes nothing", before == after,
+      "before=%s after=%s" % (before[:120], after[:120]))
+# and the same field does change when the token is presented, so the comparison above is
+# looking at something that can move
+try:
+    req = urllib.request.Request(BASE + "/settings", data=b"{}", method="POST")
+    req.add_header("X-ESM-Ext", "99.99.99")
+    req.add_header("X-ESM-Token", SECRET)
+    urllib.request.urlopen(req, timeout=10)
+except urllib.error.HTTPError:
+    pass
+with_token = get("/settings", token=SECRET)[1]
+check("C14 with the token the same field does move (so the check can fail)",
+      with_token != before, "with_token=%s" % with_token[:120])
 
 def rpc(method, params):
     body = json.dumps({"jsonrpc": "2.0", "id": "t", "method": method,

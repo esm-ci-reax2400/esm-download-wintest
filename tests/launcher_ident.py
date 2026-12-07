@@ -54,12 +54,20 @@ s1.shutdown()
 s2, p2 = serve(Real)
 mod.UI_URL = "http://127.0.0.1:%d/" % p2
 check("this install's own helper is accepted", mod.helper_up(SECRET) is True)
+# a second call, so the freshness check below has two nonces to compare rather than one
+check("a second call to the same helper is accepted too", mod.helper_up(SECRET) is True)
 check("a wrong secret is refused", mod.helper_ident("not-the-secret") is False)
 s2.shutdown()
 
 sent = json.dumps(seen)
 check("the secret never travelled to either server", SECRET not in sent)
-check("the nonce is fresh each time", len({p.split("n=")[-1] for p, _ in seen["real"]}) >= 1)
+# one call makes this a set of one, which is always true. Two calls with the same secret
+# must produce two different nonces, so the count is compared against the number of calls.
+real_calls = seen["real"]
+nonces = [p.split("n=")[-1] for p, _ in real_calls]
+check("the nonce is fresh on every call (%d calls, %d distinct nonces)"
+      % (len(real_calls), len(set(nonces))),
+      len(real_calls) >= 2 and len(set(nonces)) == len(real_calls), str(nonces))
 
 print("")
 print("launcher_ident: %d failed" % len(FAILED))

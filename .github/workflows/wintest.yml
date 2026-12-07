@@ -78,6 +78,10 @@ jobs:
           python tests/stagebc.py 2>&1 | Tee-Object -FilePath out\stagebc.log
           "stagebc exit: $LASTEXITCODE" | Tee-Object -FilePath out\stagebc-exit.txt -Append
           python -m pip install --quiet playwright 2>&1 | Tee-Object -FilePath out\pip.log
+          python tests/pageadd.py > out\pageadd.log 2>&1
+          $pa = $LASTEXITCODE
+          Get-Content out\pageadd.log | Write-Host
+          if ($pa -ne 0) { throw "tests/pageadd.py failed (exit $pa) - see out\pageadd.log" }
           python tests/ui.py 2>&1 | Tee-Object -FilePath out\ui.log
           python tests/picker.py 2>&1 | Tee-Object -FilePath out\picker.log
           "ui exit: $LASTEXITCODE" | Tee-Object -FilePath out\ui-exit.txt -Append
