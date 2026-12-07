@@ -1,5 +1,11 @@
 name: windows-test
-on: [workflow_dispatch, push]
+on:
+  workflow_dispatch:
+  push:
+    # the update feed is not part of the build: a change to update.json alone does not need a
+    # Windows run of the same installer bytes
+    paths-ignore:
+      - 'update.json'
 jobs:
   test:
     runs-on: windows-latest

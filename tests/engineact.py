@@ -90,8 +90,10 @@ planted = ((shown.get("files") or [{}])[0] or {}).get("path") or ""
 rec("b the planted job's own reported path is the outside one",
     os.path.normcase(os.path.normpath(planted)).lower().endswith("esm-resume-outside.txt"), repr(planted))
 code, body = post("/engine/act", {"op": "resume", "gid": gid_b})
+# "outside" is True on this build and the path itself on 1.2.11: both mean refused, so the
+# check is on the fact, not on the shape
 rec("b resume of a job pointing outside the download folders is refused",
-    code == 200 and (body or {}).get("outside") is True, str(body)[:140])
+    code == 200 and bool((body or {}).get("outside")), str(body)[:140])
 still = rpc("aria2.tellStatus", [gid_b, ["status"]])["status"]
 rec("b and the job is still paused", still == "paused", still)
 rec("b and the refusal does not name the path back to the page",

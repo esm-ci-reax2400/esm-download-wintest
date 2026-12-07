@@ -1,16 +1,11 @@
 {
-  "version": "1.1.5",
+  "version": "1.0.0",
   "ext": "1.7.3",
   "url": "https://raw.githubusercontent.com/esm-ci-reax2400/esm-download-wintest/main/ESM-Download-Setup.exe",
   "sha256": "87f162ce31e9371d6055d94e926e12c2f33cb061fc8b48984a7e8290f125effb",
   "notes": [
-    "The small add window and the download window are now compact, like IDM's: 560x300 and 440x268 instead of 560x760 and 520x400, one column, the fields that matter, everything else under More options.",
-    "blkom: episode pages are read in a background tab and never move you off the page you are on. If a page needs a browser check the browser has to render, it opens in its own window that never takes the focus; if it still does not clear you get a message and a retry.",
-    "The quality you pick above the video is the one the add window uses. It used to be dropped and the window fell back to its own default.",
-    "No codec names anywhere you can read them: the picker now says 1080p - MP4 or 1080p - MKV.",
-    "The list and the download windows no longer print raw engine errors; they say the plain reason and point to the row log.",
-    "A playlist row now says what the batch really produced, for example: 12 saved - 11 MP4, 1 MKV.",
-    "The page grabber takes the best quality the site offers instead of quietly capping at 1080p."
+    "On hold: a newer build is in final testing. No update is offered and nothing should be installed or upgraded until this file names the build and its SHA-256."
   ],
+  "hold": "1.2.13 is in final testing. The version below every build on purpose, so no update is offered: the url and sha256 here are not used while the hold is on.",
   "published": "2026-12-07"
 }
