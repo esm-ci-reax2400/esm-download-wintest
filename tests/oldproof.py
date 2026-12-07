@@ -35,7 +35,8 @@ def rpc(m, p):
 def pids(pattern):
     try:
         out = subprocess.run(["powershell", "-NoProfile", "-Command",
-                              "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*%s*' } | "
+                              "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*%s*' "
+                              "-and $_.ProcessId -ne $PID } | "
                               "Select-Object -ExpandProperty ProcessId" % pattern],
                              capture_output=True, text=True, timeout=60).stdout
         return [int(x) for x in out.split() if x.strip().isdigit()]

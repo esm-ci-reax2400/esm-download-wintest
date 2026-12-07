@@ -592,6 +592,10 @@ with sync_playwright() as pw:
     rec("the video button opens the add dialog instead of starting silently",
         "openAddDialog(item.url" in bg and "startVideo(item.url" not in bg, "")
     br.close()
-rpc("aria2.remove", [g])
+try:
+    rpc("aria2.remove", [g])
+except Exception:
+    # a finished gid answers 400 here; the check above already said what happened
+    pass
 print("SUMMARY", sum(1 for _, ok in res if ok), "passed of", len(res))
 sys.exit(0 if all(ok for _, ok in res) else 1)
