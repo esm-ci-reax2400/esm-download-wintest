@@ -83,7 +83,8 @@ else:
     rec("tests/addpath.py is in the checkout", False, "not found from " + os.getcwd())
 
 # --- resume: a paused job outside the roots must not be resumable into that path
-rec("no unpauseAll anywhere in the helper", "unpauseAll" not in H)
+# the call, not the word: the tray function's own comment explains why it is gone
+rec("no unpauseAll call anywhere in the helper", "aria2.unpauseAll" not in H)
 ups = [m.start() for m in re.finditer(r'aria\("aria2\.unpause"', H)]
 guarded = [i for i in ups if "resume_refusal(" in H[max(0, i - 1200):i]]
 rec("every unpause in the helper is guarded by a resume_refusal check",
