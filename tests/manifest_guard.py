@@ -136,8 +136,15 @@ check("the attribute-clear mutation applied to the generator", nomut != src0)
 ns0 = {"__name__": "mutated_noattr"}
 exec(compile(nomut, "mutated_noattr.py", "exec"), ns0)
 work2 = tempfile.mkdtemp()
+# a payload of its own: the real one has the junction planted in it by the case above, and a
+# build against that is refused for the junction, not for anything to do with attributes
+payload2 = os.path.join(work2, "payload")
+os.makedirs(os.path.join(payload2, "app"))
+for rel in ("app/index.html", "readme.txt"):
+    with open(os.path.join(payload2, *rel.split("/")), "w", encoding="utf-8") as f:
+        f.write("x")
 out2 = os.path.join(work2, "manifest.nsh")
-rc4 = ns0["build"](payload, out2)
+rc4 = ns0["build"](payload2, out2)
 if rc4 == 0:
     t2 = [l for l in open(out2, encoding="utf-8").read().splitlines()
           if l.strip() and not l.startswith(";")]
