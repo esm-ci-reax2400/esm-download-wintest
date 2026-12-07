@@ -89,6 +89,13 @@ jobs:
           if (Test-Path "$env:RUNNER_TEMP\esm-kept-file.txt") { $kept = (Get-Content "$env:RUNNER_TEMP\esm-kept-file.txt").Trim() }
           "download kept before uninstall: $kept" | Tee-Object -FilePath out\uninstall.txt
           Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "$dir*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          # user data inside the install folder, under names the installer never wrote: an old
+          # version let the save folder be any subfolder of the install folder, so the
+          # uninstaller must keep these and must not decide by the name "downloads"
+          New-Item -ItemType Directory -Force -Path "$dir\MyStuff\deep" | Out-Null
+          "custom save folder inside the install tree" | Out-File "$dir\MyStuff\deep\keep-me.txt" -Encoding utf8
+          New-Item -ItemType Directory -Force -Path "$dir\downloads" | Out-Null
+          "a file in the old default folder" | Out-File "$dir\downloads\old.txt" -Encoding utf8
           Start-Sleep 2
           if (Test-Path "$dir\Uninstall.exe") {
             # _?= makes the uninstaller run from a copy in temp, which is the only way it can
@@ -101,6 +108,16 @@ jobs:
               "what is left behind:" | Tee-Object -FilePath out\uninstall.txt -Append
               (Get-ChildItem -Force $dir -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ", " | Tee-Object -FilePath out\uninstall.txt -Append
             }
+            # the content rule: what the installer did not write stays, whatever it is called
+            $keepA = Test-Path "$dir\MyStuff\deep\keep-me.txt"
+            $keepB = Test-Path "$dir\downloads\old.txt"
+            "custom folder under a name the installer never wrote survived: $keepA" | Tee-Object -FilePath out\uninstall.txt -Append
+            "old default downloads folder survived: $keepB" | Tee-Object -FilePath out\uninstall.txt -Append
+            if (!$keepA) { throw "uninstall deleted a file in a custom save folder inside the install tree" }
+            if (!$keepB) { throw "uninstall deleted a file in the old in-install downloads folder" }
+            $appGone = (-not (Test-Path "$dir\ESM-Download.exe")) -and (-not (Test-Path "$dir\app")) -and (-not (Test-Path "$dir\bin")) -and (-not (Test-Path "$dir\Uninstall.exe"))
+            "the program's own files are gone: $appGone" | Tee-Object -FilePath out\uninstall.txt -Append
+            if (!$appGone) { throw "uninstall left the program's own files behind" }
             if ($kept) {
               $still = Test-Path $kept
               "the downloaded file survived the uninstall: $still ($kept)" | Tee-Object -FilePath out\uninstall.txt -Append
