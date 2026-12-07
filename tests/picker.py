@@ -84,33 +84,38 @@ FORMATS = [{"id": "bv*[height<=2160]+ba/b[height<=2160]", "label": "2160p - MP4"
            {"id": "ba", "label": "Audio only (mp3, ffmpeg)", "size": "~9 MB"}]
 WANT = "bv*[height<=480]+ba/b[height<=480]"
 
-from playwright.sync_api import sync_playwright
+try:
+    from playwright.sync_api import sync_playwright
+except Exception as e:                      # a missing browser library must not hide the label checks
+    rec("the browser library is available for the hand-off check", False, str(e)[:160])
+    sync_playwright = None
 
-with sync_playwright() as pw:
-    br = pw.chromium.launch(headless=True)
-    pg = br.new_page(viewport={"width": 560, "height": 300})
+if sync_playwright:
+  with sync_playwright() as pw:
+      br = pw.chromium.launch(headless=True)
+      pg = br.new_page(viewport={"width": 560, "height": 300})
 
-    def fulfil(route, body):
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+      def fulfil(route, body):
+          route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
 
-    pg.route("**/formats*", lambda r: fulfil(r, FORMATS))
-    pg.route("**/title*", lambda r: fulfil(r, {"title": "A test video"}))
-    add = {"url": "https://www.youtube.com/watch?v=test123", "name": "A test video",
-           "referer": "https://www.youtube.com/", "height": "480"}
-    pg.goto("%s/index.html#add=%s" % (BASE, urllib.parse.quote(json.dumps(add))), wait_until="load")
-    try:
-        pg.wait_for_function("() => { const s=document.querySelector('#addQuality'); return s && s.options.length > 1; }", timeout=20000)
-    except Exception as e:
-        rec("the add window lists qualities", False, str(e)[:160])
-    got = pg.evaluate("""() => { const s=document.querySelector('#addQuality');
-        return {value:s.value, text:s.options[s.selectedIndex] ? s.options[s.selectedIndex].textContent : '',
-                first:s.options[0] ? s.options[0].textContent : '', n:s.options.length}; }""")
-    rec("the list starts with a different quality, so the check means something",
-        "2160p" in (got.get("first") or ""), json.dumps(got)[:200])
-    rec("the add window opens on the height chosen above the video",
-        got.get("value") == WANT and "480p" in (got.get("text") or ""), json.dumps(got)[:200])
-    pg.screenshot(path=os.path.join(OUT, "picker-handoff.png"))
-    br.close()
+      pg.route("**/formats*", lambda r: fulfil(r, FORMATS))
+      pg.route("**/title*", lambda r: fulfil(r, {"title": "A test video"}))
+      add = {"url": "https://www.youtube.com/watch?v=test123", "name": "A test video",
+             "referer": "https://www.youtube.com/", "height": "480"}
+      pg.goto("%s/index.html#add=%s" % (BASE, urllib.parse.quote(json.dumps(add))), wait_until="load")
+      try:
+          pg.wait_for_function("() => { const s=document.querySelector('#addQuality'); return s && s.options.length > 1; }", timeout=20000)
+      except Exception as e:
+          rec("the add window lists qualities", False, str(e)[:160])
+      got = pg.evaluate("""() => { const s=document.querySelector('#addQuality');
+          return {value:s.value, text:s.options[s.selectedIndex] ? s.options[s.selectedIndex].textContent : '',
+                  first:s.options[0] ? s.options[0].textContent : '', n:s.options.length}; }""")
+      rec("the list starts with a different quality, so the check means something",
+          "2160p" in (got.get("first") or ""), json.dumps(got)[:200])
+      rec("the add window opens on the height chosen above the video",
+          got.get("value") == WANT and "480p" in (got.get("text") or ""), json.dumps(got)[:200])
+      pg.screenshot(path=os.path.join(OUT, "picker-handoff.png"))
+      br.close()
 
 ok = all(r[1] for r in res)
 print("\n%d/%d passed" % (sum(1 for r in res if r[1]), len(res)), flush=True)
