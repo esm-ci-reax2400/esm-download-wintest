@@ -72,6 +72,10 @@ with open(SESSION, "w", encoding="utf-8") as f:
     f.write("  out=esm-session-blocked.bin\n")
     f.write("  gid=0123456789abcdef\n")
 subprocess.run(["attrib", "+R", SESSION], capture_output=True, text=True)
+import atexit
+# a crash in this file must not leave a read-only queue behind for every later step: that is
+# what happened once, and the uninstall step then failed for a reason unrelated to uninstalling
+atexit.register(lambda: subprocess.run(["attrib", "-R", SESSION], capture_output=True, text=True))
 before = ""
 try:
     before = open(LOG, encoding="utf-8", errors="replace").read()[-4000:]
@@ -97,7 +101,7 @@ said = any(k in new.lower() for k in ("could not be read", "could not be cleaned
                                       "will not start the engine", "queue starts empty",
                                       "emptied"))
 rec("the launcher said what it did with the queue", said,
-    new.strip().splitlines()[-3:] if new.strip() else "(nothing new in start.log)")
+    " | ".join(new.strip().splitlines()[-3:]) if new.strip() else "(nothing new in start.log)")
 rec("either the engine was not started on it, or it was started without that entry",
     (not up) or (up and not found), "engine up: %s" % up)
 

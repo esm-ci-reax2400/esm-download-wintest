@@ -56,7 +56,23 @@ def fake_aria(method, params=None):
     return None
 
 
-m.aria = fake_aria
+# every call the audit makes, in order, so "logged before it acts" is asserted, not read
+order = []
+
+
+def recording_dl_log(name, kind, detail=""):
+    order.append(("log", "%s | %s | %s" % (name, kind, detail)))
+
+
+m.dl_log = recording_dl_log
+
+
+def ordered_aria(method, params=None):
+    order.append(("rpc", method, (params or [None])[0] if params else None))
+    return fake_aria(method, params)
+
+
+m.aria = ordered_aria
 st = m.audit_session_paths()
 forced = [p[0] for meth, p in calls if meth == "aria2.forceRemove"]
 removed = [p[0] for meth, p in calls if meth == "aria2.removeDownloadResult"]
@@ -73,6 +89,20 @@ rec("a finished job's record is removed and it is not stopped", "S1" in removed 
 rec("a job with no file path is judged by dir + out",
     any("q.bin" in x for x in st["flagged"]), str(st["flagged"]))
 rec("the download folders it checked against are reported", bool(st.get("roots")), str(st.get("roots")))
+
+idx_log = idx_rpc = None
+for i, item in enumerate(order):
+    if item[0] == "log" and "stopping" in item[1] and "f1" in item[1] and idx_log is None:
+        idx_log = i
+    if item[0] == "rpc" and item[1] == "aria2.forceRemove" and item[2] == "T1" and idx_rpc is None:
+        idx_rpc = i
+rec("the stop is logged before it is sent",
+    idx_log is not None and idx_rpc is not None and idx_log < idx_rpc,
+    "log at %s, forceRemove at %s" % (idx_log, idx_rpc))
+line = order[idx_log][1] if idx_log is not None else ""
+rec("that line carries the path", os.path.join(OUT, "f1") in line, line[:170])
+rec("that line carries the link", "http://x/t" in line, line[:170])
+rec("that line says why", "outside the download folders" in line, line[:170])
 
 shutil.rmtree(tmp, ignore_errors=True)
 print("\n%d failed of %d" % (sum(1 for r in res if not r), len(res)), flush=True)
