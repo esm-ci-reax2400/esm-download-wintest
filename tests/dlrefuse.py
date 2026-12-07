@@ -49,7 +49,10 @@ rec("/add refuses an outside folder", st == 200 and body.get("ok") is False,
     "status %s %s" % (st, str(body)[:120]))
 rec("/add created no folder there", not os.path.exists(OUTSIDE), OUTSIDE)
 
-st, body = post("/mkdir", {"base": OUTSIDE, "name": "made"})
+# the field is "path" - the name the route reads. It posted "base" until this run, the helper
+# ignored it, the folder was made in the default download folder, and the check failed for a
+# reason that had nothing to do with the rule it was testing.
+st, body = post("/mkdir", {"path": OUTSIDE, "name": "made"})
 rec("/mkdir refuses an outside base", st == 200 and body.get("ok") is False,
     "status %s %s" % (st, str(body)[:120]))
 rec("/mkdir created no folder there", not os.path.exists(OUTSIDE), OUTSIDE)
@@ -57,7 +60,7 @@ rec("/mkdir created no folder there", not os.path.exists(OUTSIDE), OUTSIDE)
 # and the same folder inside the roots still works, so the refusal is about the place, not
 # about folders in general
 INSIDE = os.path.join(HOME, "Downloads", "ESM Download")
-st, body = post("/mkdir", {"base": INSIDE, "name": "esm-inside-refuse-check"})
+st, body = post("/mkdir", {"path": INSIDE, "name": "esm-inside-refuse-check"})
 made = os.path.join(INSIDE, "esm-inside-refuse-check")
 rec("/mkdir still creates a folder inside the roots", st == 200 and body.get("ok") is True,
     str(body)[:120])
