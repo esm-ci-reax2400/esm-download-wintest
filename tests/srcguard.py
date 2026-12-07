@@ -1,0 +1,86 @@
+"""Static checks on the installed source: the shapes that were wrong before must not come back.
+
+Each one reads the files that were actually installed (not the build tree) and looks for the
+exact shape of a defect that has already happened once: an empty secret, an add that bypasses
+the one door, an audit that moves files, a wildcard in the uninstaller, an unescaped $ in an
+NSIS string. A static check is weaker than a behaviour test, and it is here because these are
+shapes that must never appear again even if no test happens to walk that path today.
+"""
+import os
+import re
+import sys
+
+D = os.environ["ESM_DIR"]
+H = open(os.path.join(D, "scripts", "esm-helper.py"), encoding="utf-8").read()
+L = open(os.path.join(D, "scripts", "start-esm.py"), encoding="utf-8").read()
+NSI = ""
+for cand in (os.path.join(os.getcwd(), "installer", "esm-setup.nsi"),):
+    if os.path.isfile(cand):
+        NSI = open(cand, encoding="utf-8").read()
+res = []
+
+
+def rec(name, ok, note=""):
+    res.append(ok)
+    print(("PASS " if ok else "FAIL ") + name + (" - " + note if note else ""), flush=True)
+
+
+def section(text, start, end):
+    try:
+        a = text.index(start)
+        b = text.index(end, a)
+        return text[a:b]
+    except ValueError:
+        return ""
+
+
+# --- the secret
+rec("no empty-secret fallback is left in the helper",
+    'SECRET = ""' not in H and "_load_secret" in H)
+rec("the helper refuses to start without its secret, with a code the launcher reads",
+    "SystemExit(3)" in H)
+
+# --- one door to the engine
+adds = [m.start() for m in re.finditer(r'aria\("aria2\.add', H)]
+rec("the helper calls the engine's add only from inside add_download",
+    len(adds) == 3 and all(a > H.index("def add_download(") for a in adds),
+    "%d add call(s) at %s" % (len(adds), adds))
+rec("the net under that door is still in aria()", "params = _guard_add(method, params)" in H)
+audit = section(H, "def audit_session_paths", "def audit_loop")
+rec("the audit never adds a download back", audit and "add_download(" not in audit)
+rec("the audit never moves a file: it has no copy or rename in it",
+    audit and "shutil." not in audit and "os.replace" not in audit)
+rec("the audit walks more than one page", "_audit_queue" in H and "AUDIT_MAX" in H)
+rec("the audit loop waits for the engine and retries a failed pass sooner",
+    "_engine_answers" in section(H, "def audit_loop", "\ndef engine_loop") and
+    "time.sleep(30)" in section(H, "def audit_loop", "\ndef engine_loop"))
+
+# --- the session file is cleaned before the engine reads it
+rec("the launcher cleans the session file before aria2 is started",
+    "scrub_session()" in L and L.index("scrub_session()") < L.index("launch_aria2(alog, secret)"),
+    "scrub at %d, launch at %d" % (L.find("scrub_session()"), L.find("launch_aria2(alog, secret)")))
+rec("that rewrite is atomic", 'SESSION + ".tmp"' in L and "os.replace(tmp, SESSION)" in L)
+rec("an unreadable session file is kept aside, not deleted",
+    'SESSION + ".bak"' in L and "os.replace(SESSION, SESSION" in L)
+rec("an old helper is reported instead of doubled", "old_version_running" in L and "port_answers" in L)
+
+# --- the installer
+if NSI:
+    deletes = [l for l in NSI.splitlines() if l.strip().startswith("Delete ")]
+    rec("no Delete line in the installer carries a wildcard",
+        all("*" not in l and "?" not in l for l in deletes), "%d Delete lines" % len(deletes))
+    rmdirs = [l for l in NSI.splitlines() if l.strip().lower().startswith("rmdir")]
+    rec("no RMDir line is recursive (File /r copies the payload, it does not delete)",
+        all("/r" not in l.lower() for l in rmdirs), "%d RMDir lines" % len(rmdirs))
+    rec("the manifest is included instead of a hand-written list", '!include "manifest.nsh"' in NSI)
+    rec("the PowerShell process stop is escaped for NSIS",
+        "$$_.ExecutablePath" in NSI and "_.ExecutablePath" not in NSI.replace("$$_", ""))
+    rec("both the install and the uninstall stop a running copy",
+        NSI.count("Stop-Process") >= 2, "%d Stop-Process lines" % NSI.count("Stop-Process"))
+    rec("only processes under $INSTDIR are stopped, never every python.exe",
+        "ExecutablePath -like" in NSI and "/IM python.exe" not in NSI)
+else:
+    rec("installer/esm-setup.nsi is in the checkout", False, "not found from " + os.getcwd())
+
+print("\n%d failed of %d" % (sum(1 for r in res if not r), len(res)), flush=True)
+sys.exit(1 if any(not r for r in res) else 0)
