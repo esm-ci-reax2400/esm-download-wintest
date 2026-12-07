@@ -29,7 +29,12 @@ def serve(handler_cls):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, srv.server_address[1]
 
-seen = {"stranger": [], "real": [], "wrongkey": [], "echo": [], "stale": []}
+# a defaultdict, not a dict with a hand-kept key list: the old-helper case was added and its
+# key was not, so every request to it raised KeyError inside the handler and the server never
+# answered. Both checks then passed for the wrong reason - the connection failed, it was not
+# refused - until the third one asked whether the port still answered at all.
+from collections import defaultdict
+seen = defaultdict(list)
 
 
 def sign(key, nonce):
