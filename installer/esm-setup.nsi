@@ -26,7 +26,7 @@ Section "ESM Download" SecMain
   ; from THIS install folder are stopped: a wildcard over every python.exe on the PC would kill
   ; work that has nothing to do with ESM. ESM-Download.exe is stopped by name as well, because
   ; that name is this program's alone.
-  nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like \"$INSTDIR*\" } | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop } catch {} }"'
+  nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -like \"$INSTDIR*\" } | ForEach-Object { try { Stop-Process -Id $$_.ProcessId -Force -ErrorAction Stop } catch {} }"'
   nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /F /IM ESM-Download.exe'
   Sleep 2500
 
@@ -81,7 +81,7 @@ Section "Uninstall"
   ; from THIS install folder are stopped: a wildcard over every python.exe on the PC would kill
   ; work that has nothing to do with ESM. ESM-Download.exe is stopped by name as well, because
   ; that name is this program's alone.
-  nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like \"$INSTDIR*\" } | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop } catch {} }"'
+  nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -like \"$INSTDIR*\" } | ForEach-Object { try { Stop-Process -Id $$_.ProcessId -Force -ErrorAction Stop } catch {} }"'
   nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /F /IM ESM-Download.exe'
   Sleep 2500
 
