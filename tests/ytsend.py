@@ -87,6 +87,12 @@ def run(name, url, cookies, referer="", wait=240, count=True):
     return st
 
 
+# this suite downloads into its own temp folder, so that folder has to be a download root.
+# A video folder left by an earlier suite makes every other folder "outside the download
+# folders" and /download answers 400 before a job exists - which is what this suite was
+# crashing on in both orders.
+call("POST", "/settings", {"videoDir": T})
+
 # the session path only answers while the browser-login switch is on, which is how the
 # extension's own handoff works: no switch, no token, and the job would carry no cookie at all
 set_login(True)
@@ -99,6 +105,8 @@ run("single video without cookies (PeerTube)", PT, "")
 run("single YouTube watch URL via extension path (info)", "https://www.youtube.com/watch?v=jNQXAC9IVRw",
     [{"name": "CONSENT", "value": "YES+1", "domain": "youtube.com", "path": "/",
       "secure": True, "hostOnly": False}], "https://www.youtube.com/watch?v=jNQXAC9IVRw", count=False)
+
+call("POST", "/settings", {"videoDir": ""})
 
 print("\n%d failed of %d" % (sum(1 for r in res if not r), len(res)), flush=True)
 sys.exit(1 if any(not r for r in res) else 0)
