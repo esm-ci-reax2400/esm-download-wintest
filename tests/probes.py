@@ -141,3 +141,40 @@ def session_plant_absent(rpc, rec, stop, start, sess_path, plant_dir, name="sani
             pass
     rec("no job in the queue writes into the planted folder after the restart", not stray, str(stray[:3])[:160])
     return not left and not stray
+
+
+def extension_requests_carry_token(ext_dir):
+    """Does every request the extension makes to the helper carry the secret?
+
+    Returns (ok, detail). The page-extraction path was a plain GET with no token, so the helper
+    refused it with "not allowed" on every page and the panel said the page was unsupported.
+    Nothing saw it because every suite called the helper itself, with the token, and never the
+    extension. The two routes the helper answers without a secret are named here on purpose.
+    """
+    import os as _os
+    import re as _re
+    p = _os.path.join(ext_dir, "background.js")
+    try:
+        src = open(p, encoding="utf-8").read()
+    except OSError as e:
+        return False, "background.js not readable: %s" % e
+    public = ("/appurl", "/app/version")
+    bad, func, seen = [], "", 0
+    for i, line in enumerate(src.splitlines(), 1):
+        m = _re.search(r"(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(", line)
+        if m:
+            func = m.group(1)
+        if "getJson(HELPER+" not in line and "fetch(HELPER+" not in line:
+            continue
+        seen += 1
+        if func in ("helperGet", "helperPost"):
+            continue
+        tail = line.split("HELPER+", 1)[1][:60]
+        if any(q in tail for q in public):
+            continue
+        bad.append("line %d in %s()" % (i, func or "?"))
+    if seen < 3:
+        return False, "only %d helper request(s) found: the check is not reading the file" % seen
+    if bad:
+        return False, "%d request(s) with no token: %s" % (len(bad), bad[:4])
+    return True, "%d helper request(s), every one carries the token" % seen

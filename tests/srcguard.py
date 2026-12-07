@@ -82,6 +82,24 @@ if os.path.isfile(ADDPATH):
 else:
     rec("tests/addpath.py is in the checkout", False, "not found from " + os.getcwd())
 
+# --- every request the extension makes to the helper carries the per-install secret
+# The helper refuses any route before it runs when the token is missing, so a request without
+# one is answered "not allowed" and the page then looks unsupported. The page-extraction path
+# was exactly that, and no suite saw it because they all call the helper themselves.
+try:
+    import probes
+    _ok, _note = probes.extension_requests_carry_token(os.path.join(D, "extension-chrome"))
+    rec("every helper request in the extension carries the token", _ok, _note)
+except Exception as e:
+    rec("every helper request in the extension carries the token", False, "probe failed: %s" % e)
+
+# --- one answer to "where may a download go", in both places that ask it
+rec("the helper's download folders include the folders he added",
+    "roots.extend(extra_dirs())" in H)
+rec("the launcher's roots read the same settings, the video folder included",
+    'for key in ("baseDir", "videoDir")' in L and '"extraDirs"' in L,
+    "a folder the helper allows must not be dropped by the startup scrub")
+
 # --- resume: a paused job outside the roots must not be resumable into that path
 # the call, not the word: the tray function's own comment explains why it is gone
 rec("no unpauseAll call anywhere in the helper", "aria2.unpauseAll" not in H)

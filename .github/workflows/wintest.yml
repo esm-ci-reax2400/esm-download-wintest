@@ -164,6 +164,19 @@ jobs:
           python tests/ytsend.py 2>&1 | Tee-Object -FilePath out\ytsend.log
           $yt = $LASTEXITCODE
           if ($yt -ne 0) { Add-Fail "suite tests/ytsend.py failed (exit $yt) - see out\ytsend.log" }
+          # the extension's own request to the helper, and the folder he picks
+          python tests/exttoken.py > out\exttoken.log 2>&1
+          $et = $LASTEXITCODE
+          Get-Content out\exttoken.log | Write-Host
+          if ($et -ne 0) { Add-Fail "suite tests/exttoken.py failed (exit $et) - see out\exttoken.log" }
+          python tests/extget.py > out\extget.log 2>&1
+          $eg = $LASTEXITCODE
+          Get-Content out\extget.log | Write-Host
+          if ($eg -ne 0) { Add-Fail "suite tests/extget.py failed (exit $eg) - see out\extget.log" }
+          python tests/extradirs.py > out\extradirs.log 2>&1
+          $ex = $LASTEXITCODE
+          Get-Content out\extradirs.log | Write-Host
+          if ($ex -ne 0) { Add-Fail "suite tests/extradirs.py failed (exit $ex) - see out\extradirs.log" }
           python tests/sweep.py 2>&1 | Tee-Object -FilePath out\sweep.log
           $sw2 = $LASTEXITCODE
           if ($sw2 -ne 0) { Add-Fail "suite tests/sweep.py failed (exit $sw2) - see out\sweep.log" }
@@ -352,7 +365,7 @@ jobs:
           python -m pip install --quiet playwright 2>&1 | Tee-Object -FilePath out\pip.log
           # the order below is the reverse of the job above: the suites that the main job runs
           # last run first, so whatever they used to inherit is not there
-          $suites = @('update','manga_sec','manga','blkomlive','sweep','ytsend','blext','picker','ui',
+          $suites = @('update','manga_sec','manga','blkomlive','sweep','extradirs','extget','exttoken','ytsend','blext','picker','ui',
                       'nonascii','pageadd','stagebc','secrets_dpapi','settings_state','features','matrix','manifest_guard',
                       'oldproof','ffmpegwait','engineact','dlrefuse','srcguard','audit_stub','round3','launcher_ident','addpath','gate')
           foreach ($s in $suites) {
@@ -441,7 +454,7 @@ jobs:
           $env:ESM_DIR = $dir; $env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"
           # decoykill is not here: its fix landed in 1.2.5, so 1.2.11 already passes it. The
           # oldinstaller job installs the build from just before that and runs it there.
-          foreach ($suite in @('engineact', 'ffmpegwait', 'sessionfail')) {
+          foreach ($suite in @('engineact', 'ffmpegwait', 'sessionfail', 'exttoken', 'extradirs')) {
             python "tests/$suite.py" > "out/$suite-old.log" 2>&1
             $code = $LASTEXITCODE
             Get-Content "out/$suite-old.log" -Encoding utf8 | Write-Host
