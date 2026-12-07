@@ -158,15 +158,23 @@ import hashlib
 ar = os.path.join(binp, "aria2c.exe")
 before = hashlib.sha256(open(ar, "rb").read()).hexdigest() if os.path.exists(ar) else ""
 nxt = os.path.join(binp, "aria2c.next.exe")
-with open(nxt, "wb") as f:
-    f.write(b"not an engine")
-spec2 = importlib.util.spec_from_file_location("esmstart", os.path.join(D, "scripts", "start-esm.py"))
-m2 = importlib.util.module_from_spec(spec2)
-spec2.loader.exec_module(m2)
-swapped = m2.swap_staged_engine()
-after = hashlib.sha256(open(ar, "rb").read()).hexdigest() if os.path.exists(ar) else ""
-rec("a broken staged engine is refused and the working aria2c stays",
-    swapped is False and before == after and not os.path.exists(nxt), "swapped=%s same=%s" % (swapped, before == after))
+try:
+    with open(nxt, "wb") as f:
+        f.write(b"not an engine")
+    spec2 = importlib.util.spec_from_file_location("esmstart", os.path.join(D, "scripts", "start-esm.py"))
+    m2 = importlib.util.module_from_spec(spec2)
+    spec2.loader.exec_module(m2)
+    swapped = m2.swap_staged_engine()
+    after = hashlib.sha256(open(ar, "rb").read()).hexdigest() if os.path.exists(ar) else ""
+    rec("a broken staged engine is refused and the working aria2c stays",
+        swapped is False and before == after and not os.path.exists(nxt), "swapped=%s same=%s" % (swapped, before == after))
+finally:
+    # the staged copy goes even when the check above raises: nothing after this suite may
+    # depend on a plant it made, and the uninstall step must never find it
+    try:
+        os.remove(nxt)
+    except OSError:
+        pass
 
 # 11. the app can ask for a verification report
 ev = mod.engine_verify()

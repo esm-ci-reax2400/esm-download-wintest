@@ -3,6 +3,7 @@ with console/page errors and the helper log captured; then the send path per sit
 import json, os, re, sys, time, urllib.request
 D = os.environ["ESM_DIR"]; sec = open(os.path.join(D, "scripts", "secret.txt")).read().strip()
 H = "http://127.0.0.1:6801"; OUT = os.path.join(os.getcwd(), "out"); os.makedirs(OUT, exist_ok=True)
+T = os.path.join(os.environ.get("RUNNER_TEMP", "C:\\Temp"), "esm sweep"); os.makedirs(T, exist_ok=True)
 found = []
 def rec(n, ok, note=""):
     print(("PASS " if ok else "FAIL ") + n + (" - " + note if note else ""), flush=True)
@@ -14,6 +15,9 @@ def call(m, u, b=None, t=90):
     except Exception as e:
         try: return {"_err": e.read().decode()[:300]}
         except Exception: return {"_err": str(e)[:300]}
+def rpc(m, p):
+    b = json.dumps({"jsonrpc": "2.0", "id": "s", "method": m, "params": ["token:" + sec] + p}).encode()
+    return json.loads(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:6800/jsonrpc", data=b), timeout=40).read())
 from playwright.sync_api import sync_playwright
 errs = []
 with sync_playwright() as pw:
@@ -79,9 +83,43 @@ with sync_playwright() as pw:
                 pg.evaluate("document.querySelectorAll('.overlay.show').forEach(o=>o.classList.remove('show'))")
             except Exception as e: rec("context action %s" % a, False, str(e)[:160])
     pg.screenshot(path=os.path.join(OUT, "sweep-end.png"))
+    shown = pg.evaluate("() => (typeof demo!=='undefined'?demo:[]).filter(d=>d.gid&&!/^yt:/.test(d.gid)).map(d=>({gid:d.gid,status:d.status,name:d.name||''}))")
     br.close()
+# what the page shows, and whether the engine still holds each row. A failure then names the row
+# instead of leaving the next reader to work out which leftover produced it.
+engine = {}
+for meth, args in (("aria2.tellActive", [["gid"]]), ("aria2.tellWaiting", [0, 500, ["gid"]]),
+                   ("aria2.tellStopped", [0, 500, ["gid"]])):
+    try:
+        for d in rpc(meth, args)["result"]:
+            engine[d["gid"]] = meth.split(".")[1]
+    except Exception as e:
+        engine["!" + meth] = "error: %s" % str(e)[:80]
+def queue_line(rows):
+    return "; ".join("%s %s %s" % (r.get("gid"), r.get("status"), engine.get(r.get("gid"), "missing"))
+                     for r in rows)[:600]
+# the note has to name the row, not only say that something failed. This plants a gid the engine
+# no longer holds and checks the line carries it, so the diagnostic is seen to work.
+try:
+    _p = rpc("aria2.addUri", [["https://proof.ovh.net/files/1Mb.dat"],
+                              {"dir": T, "out": "sweep-plant.dat", "pause": "true"}])["result"]
+    rpc("aria2.remove", [_p])
+    try:
+        rpc("aria2.removeDownloadResult", [_p])
+    except Exception:
+        pass
+    _probe = queue_line([{"gid": _p, "status": "active", "name": "sweep-plant.dat"}])
+    rec("the failure note names a row the engine no longer holds", _p in _probe and "missing" in _probe, _probe[:200])
+except Exception as e:
+    rec("the failure note names a row the engine no longer holds", False, str(e)[:160])
 bad = [e for e in errs if "favicon" not in e]
-rec("no console errors / page errors / failed requests", not bad, " | ".join(bad[:6]))
+note = " | ".join(bad[:6])[:600]
+if bad:
+    gone = [r["gid"] for r in shown if r["gid"] not in engine]
+    note += " || queue: " + (queue_line(shown) or "(no rows)")
+    if gone:
+        note += " || rows the engine no longer holds: " + ",".join(gone[:6])
+rec("no console errors / page errors / failed requests", not bad, note)
 # helper log
 for name in ("helper.log", "start.log"):
     p = os.path.join(D, "scripts", name)
@@ -126,4 +164,4 @@ for r in rules:
     print("INFO  %-12s formats2: %s  (%ds) %s" % (r["name"], "formats listed: %d video" % len(res.get("video", [])) if ok else "no formats", time.time() - t0, why), flush=True)
 print("\nFOUND %d problem(s)" % len(found))
 for f in found: print(" * " + f)
-sys.exit(0)
+sys.exit(0 if not found else 1)

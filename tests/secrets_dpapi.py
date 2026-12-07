@@ -73,11 +73,28 @@ def pids(pattern):
         return []
 
 
+def pids_by_path(name):
+    """Processes of this install, found by where their executable sits. The installer and the app
+    kill by path for a reason: another copy of the app, or an engine from another folder, is not
+    this app's to kill. A test that killed by image name would keep passing if that broke, which
+    is why this one does not."""
+    ps = ("Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and "
+          "$_.ExecutablePath.StartsWith('%s', 'OrdinalIgnoreCase') -and $_.Name -eq '%s' } | "
+          "Select-Object -ExpandProperty ProcessId" % (D.replace("'", "''"), name))
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                             capture_output=True, text=True, timeout=60).stdout
+        return [int(x) for x in out.split() if x.strip().isdigit()]
+    except Exception:
+        return []
+
+
 def stop_app():
     for p in pids("esm-helper.py"):
         subprocess.run(["taskkill", "/PID", str(p), "/F"], capture_output=True)
-    subprocess.run(["taskkill", "/IM", "ESM-Download.exe", "/F"], capture_output=True)
-    subprocess.run(["taskkill", "/IM", "aria2c.exe", "/F"], capture_output=True)
+    for nm in ("ESM-Download.exe", "aria2c.exe"):
+        for p in pids_by_path(nm):
+            subprocess.run(["taskkill", "/PID", str(p), "/F"], capture_output=True)
     time.sleep(3)
 
 
@@ -158,7 +175,32 @@ px3, us3, pw3 = engine_creds()
 rec("the migrated login still works", s3.get("hasPass") is True and proxy_ok(px3) and us3 == USER and pw3 == PASS,
     json.dumps({"hasPass": s3.get("hasPass"), "proxy_ok": proxy_ok(px3)})[:120])
 
-# 6. clear the secrets again so later suites are not routed through a dead proxy
+# 6. the session sanitiser. aria2 replays sessions.txt at every start, so a job planted there
+# that points outside the download folders must not come back. This is the launcher's scrub seen
+# from outside, which is the only place it can be seen: aria2 reads that file before the helper
+# is up. The queue is also read after the restart, so a replay of an old queue shows here rather
+# than in the next suite.
+SESS = os.path.join(D, "scripts", "sessions.txt")
+plant_dir = os.path.join(os.environ.get("RUNNER_TEMP", "C:\\Temp"), "esm plant")
+os.makedirs(plant_dir, exist_ok=True)
+stop_app()
+with open(SESS, "w", encoding="utf-8") as f:
+    f.write("https://proof.ovh.net/files/1Mb.dat\n  dir=%s\n  out=sanitise-plant.dat\n" % plant_dir)
+rec("the test wrote a session file with one job outside the download folders", os.path.exists(SESS), SESS)
+ok = start_app()
+rec("the app starts on a session file holding a planted job", ok, H)
+left = []
+for meth, args in (("aria2.tellActive", [["gid", "files"]]), ("aria2.tellWaiting", [0, 500, ["gid", "files"]])):
+    try:
+        for d in rpc(meth, args)["result"]:
+            for f in d.get("files") or []:
+                if os.path.basename(str(f.get("path") or "")) == "sanitise-plant.dat":
+                    left.append(meth.split(".")[1] + ":" + str(d.get("gid")))
+    except Exception as e:
+        left.append("error: " + str(e)[:60])
+rec("a planted job outside the folders is not in the queue after the restart", not left, str(left)[:160])
+
+# 7. clear the secrets again so later suites are not routed through a dead proxy
 r = call("POST", "/settings", {"proxy": "", "user": "", "pass": ""})
 s4 = call("GET", "/settings")
 rec("the secrets can be cleared", r.get("ok") is True and s4.get("hasPass") is False and not s4.get("proxy"),

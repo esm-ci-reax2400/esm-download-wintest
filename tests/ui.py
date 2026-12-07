@@ -258,9 +258,14 @@ with sync_playwright() as pw:
     # the picker opens at the folder in Save to, or the saved base folder. This suite makes
     # sure that folder exists, then opens it; if it stays empty, the failure carries the page's
     # own message so the next reader knows which folder it refused and why.
-    cur = (pgd.input_value("#addDir") or "").strip()
-    if cur and not os.path.isdir(cur):
-        os.makedirs(cur, exist_ok=True)
+    cur = (pgd.input_value("#addDir") or "").strip() or T
+    os.makedirs(cur, exist_ok=True)
+    # the picker lists the folders inside the folder it opened. This suite puts two there first:
+    # the folder the dialog opened in was empty, and an empty listing is a correct answer to
+    # "what is in here", not a failure of the picker. The names are unlikely to exist already.
+    planted = ["esm picker one", "esm picker two"]
+    for nm in planted:
+        os.makedirs(os.path.join(cur, nm), exist_ok=True)
     call("POST", "/settings", {"baseDir": T})
     pgd.evaluate("document.querySelector('#btnChangeDir').click()")
     try:
@@ -277,12 +282,18 @@ with sync_playwright() as pw:
     time.sleep(2)
     dirs = pgd.evaluate("() => [...document.querySelectorAll('#dirList button')].map(b=>b.textContent)")
     path = pgd.inner_text("#dirPath")
-    rec("folder picker lists folders from disk", len(dirs) > 0 and ("\\" in path or "/" in path),
+    rec("folder picker lists folders from disk",
+        all(any(nm in str(d) for d in dirs) for nm in planted) and ("\\" in path or "/" in path),
         (path[:60] + " | " + str(dirs[:4])))
     pgd.evaluate("document.querySelector('#btnDirUse').click()")
     time.sleep(1)
     chosen = pgd.input_value("#addDir")
     rec("the chosen folder goes into Save to", bool(chosen), chosen[:80])
+    for nm in planted:
+        try:
+            os.rmdir(os.path.join(cur, nm))
+        except OSError:
+            pass
     pgd.screenshot(path=os.path.join(OUT, "ui-add-dialog.png"))
     call("POST", "/settings", {"baseDir": ""})
 

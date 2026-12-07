@@ -10,7 +10,7 @@ CDN on a different port that records every Cookie header it receives. Proves:
   (e) nothing secret reaches the helper log;
   (f) the shipped app and extension never put a handle or a cookie in an address.
 """
-import base64, http.server, json, os, socket, sys, threading, time, urllib.parse, urllib.request
+import atexit, base64, http.server, json, os, socket, sys, threading, time, urllib.parse, urllib.request
 
 D = os.environ["ESM_DIR"]
 H = "http://127.0.0.1:6801"
@@ -127,6 +127,25 @@ for cls, port in ((Site, PORTA), (Cdn, PORTB)):
 
 SITE = "http://127.0.0.1:%d" % PORTA
 CDN = "http://127.0.0.1:%d" % PORTB
+
+# the switch this suite turns on is put back the way it was found, on every exit path: a later
+# suite, or a person, must not inherit browser login left switched on.
+def _settings():
+    try:
+        r = urllib.request.Request(H + "/settings", headers={"X-ESM-Token": sec})
+        return json.loads(urllib.request.urlopen(r, timeout=30).read().decode() or "{}")
+    except Exception:
+        return {}
+def _bl_now():
+    s0 = _settings()
+    return str((s0.get("settings") or s0 or {}).get("browserLogin") or "0")
+_BL_BEFORE = _bl_now()
+def _restore_bl():
+    try:
+        post("/settings", {"browserLogin": _BL_BEFORE})
+    except Exception:
+        pass
+atexit.register(_restore_bl)
 
 # --- 0. the switch is off by default: no session can be minted, and the page still reads
 post("/settings", {"browserLogin": "0"})   # explicitly the shipped default, whatever an earlier run saved
@@ -304,5 +323,8 @@ app_lines = frag_lines(os.path.join(D, "app", "index.html")) or []
 app_bad = [ln for ln in app_lines if "p.cookie" in ln or "mgCookie" in ln or "_j.session" in ln]
 rec("the app no longer reads a cookie or a handle out of an address", not app_bad, "; ".join(app_bad)[:200])
 
+_restore_bl()
+rec("browser login is back where the suite found it", _bl_now() == _BL_BEFORE, "was %s" % _BL_BEFORE)
+
 print("\n%d/%d passed" % (sum(res), len(res)))
-sys.exit(0)
+sys.exit(0 if all(res) else 1)
