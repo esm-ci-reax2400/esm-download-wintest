@@ -60,6 +60,21 @@ except urllib.error.HTTPError:
 with_token = get("/settings", token=SECRET)[1]
 check("C14 with the token the same field does move (so the check can fail)",
       with_token != before, "with_token=%s" % with_token[:120])
+# put it back, so a later test does not see the fake extension version this one planted
+try:
+    was = json.loads(before).get("extVersion") or ""
+except Exception:
+    was = ""
+try:
+    req = urllib.request.Request(BASE + "/settings", data=b"{}", method="POST")
+    req.add_header("X-ESM-Ext", was)
+    req.add_header("X-ESM-Token", SECRET)
+    urllib.request.urlopen(req, timeout=10)
+except urllib.error.HTTPError:
+    pass
+restored = get("/settings", token=SECRET)[1]
+check("C14 the extension version was put back afterwards", restored == before,
+      "restored=%s" % restored[:120])
 
 def rpc(method, params):
     body = json.dumps({"jsonrpc": "2.0", "id": "t", "method": method,
