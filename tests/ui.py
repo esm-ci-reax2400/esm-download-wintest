@@ -409,9 +409,16 @@ with sync_playwright() as pw:
       window.__seed = () => { demo.length = 0; window.__rows.forEach(r => demo.push(Object.assign({}, r))); renderRows(); };
       setSort('added', -1); window.__seed();
     }""")
+    MINE = ("alpha.bin", "beta.bin", "gamma.bin")
+
     def order():
+        # only the three rows this check seeds: in the reversed order a failed video job from
+        # ytsend is still in the list, and the app is right to show it. Comparing the whole
+        # list against three names made the sort look broken because another suite had left a
+        # row behind (run 47866761954, reorder job).
         pgs.evaluate("window.__seed()")
-        return pgs.evaluate("() => Array.from(document.querySelectorAll('#rows tr td:first-child')).map(td => td.textContent.trim())")
+        seen = pgs.evaluate("() => Array.from(document.querySelectorAll('#rows tr td:first-child')).map(td => td.textContent.trim())")
+        return [n for n in seen if n in MINE]
     def click(k):
         pgs.evaluate("document.querySelector('thead th[data-k=\"%s\"]').click()" % k)
         return order()
