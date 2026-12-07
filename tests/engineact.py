@@ -95,6 +95,13 @@ shutil.copytree(os.path.join(D, "scripts"), os.path.join(tmp, "scripts"))
 spec = importlib.util.spec_from_file_location("esmh_act", os.path.join(tmp, "scripts", "esm-helper.py"))
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
+# a build that has no gone/error split at all is the case this check exists for: say so
+# rather than dying on an AttributeError, which reads like a broken harness
+if not hasattr(m, "_act_failure"):
+    rec("d the engine action door tells a missing job from a dead engine", False,
+        "this build has no _act_failure: every engine failure is answered the same way")
+    print("\n%d failed of %d" % (sum(1 for r in res if not r), len(res)), flush=True)
+    sys.exit(1)
 m._engine_answers = lambda: False
 down = m._act_failure(RuntimeError("Connection refused"))
 rec("d an engine that is not answering is an error, not gone",

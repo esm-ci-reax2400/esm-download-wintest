@@ -337,3 +337,65 @@ jobs:
           name: results-reversed
           path: |
             out
+  oldcode:
+    # The new checks have to fail on the code they were written against, or they prove nothing.
+    # 1.2.11 is commit 348922e; its installer is fetched out of history and installed here, and
+    # tests/engineact.py is run against it. If it passes on that build, this job fails.
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Take the 1.2.11 installer out of history
+        shell: pwsh
+        run: |
+          git fetch --depth 1 origin 348922e2243637d18a978b0cf60a37bd0333a913 2>&1 | Write-Host
+          if ($LASTEXITCODE -ne 0) { git fetch --depth 4 origin main 2>&1 | Write-Host }
+          # cmd does the redirect: PowerShell would rewrite the bytes as text
+          cmd /c "git show 348922e2243637d18a978b0cf60a37bd0333a913:ESM-Download-Setup.exe > old-setup.exe"
+          $n = (Get-Item old-setup.exe).Length
+          "old installer bytes: $n"
+          if ($n -ne 37595849) { throw "the 1.2.11 installer did not come out of history intact ($n bytes)" }
+      - name: Install the old build
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "$PWD\old-setup.exe" -ArgumentList '/S' -Wait -PassThru
+          "installer exit code: $($p.ExitCode)"
+          $dir = "$env:LOCALAPPDATA\ESM-Download"
+          if (!(Test-Path "$dir\ESM-Download.exe")) { throw "launcher missing after the old install" }
+          $v = (Get-Content "$dir\app\index.html" -Raw)
+          if ($v -notmatch '1\.2\.11') { throw "the installed build does not say 1.2.11" }
+          "installed build says 1.2.11"
+      - name: The new checks must fail on the old build
+        shell: pwsh
+        run: |
+          $dir = "$env:LOCALAPPDATA\ESM-Download"
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          function Add-Fail($m) { "FAIL $m" | Tee-Object -FilePath out\FAILURES.txt -Append }
+          Start-Process "$dir\ESM-Download.exe"
+          $ok = $false
+          for ($i=0; $i -lt 40; $i++) { Start-Sleep 1; try { Invoke-RestMethod http://127.0.0.1:6801/app/version -TimeoutSec 2 | Out-Null; $ok=$true; break } catch {} }
+          if (!$ok) { Add-Fail "the old build's helper never answered"; throw "helper never answered" }
+          Start-Sleep 3
+          $env:ESM_DIR = $dir; $env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"
+          python tests/engineact.py > out\engineact-old.log 2>&1
+          $code = $LASTEXITCODE
+          Get-Content out\engineact-old.log -Encoding utf8 | Write-Host
+          "engineact on the 1.2.11 build: exit $code (must be non-zero)"
+          if ($code -eq 0) { Add-Fail "tests/engineact.py passed on the 1.2.11 build, so it is not proving the fix" }
+          Copy-Item "$dir\scripts\helper.log" out\helper-old.log -ErrorAction SilentlyContinue
+      - name: Consolidated results - every failure in one place
+        if: always()
+        shell: pwsh
+        run: |
+          $f = @()
+          if (Test-Path out\FAILURES.txt) { $f += Get-Content out\FAILURES.txt }
+          "==== CONSOLIDATED FAIL LIST (old build) ===="
+          if ($f.Count -eq 0) { "no failures" } else { $f | ForEach-Object { $_ } }
+          "==== end of consolidated list ===="
+          if ($f.Count -gt 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-oldbuild
+          path: |
+            out
