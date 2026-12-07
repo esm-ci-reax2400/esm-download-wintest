@@ -119,12 +119,20 @@ jobs:
           Get-Content out\manifest_guard.log | Write-Host
           if ($mg -ne 0) { Add-Fail "suite tests/manifest_guard.py failed (exit $mg) - see out\manifest_guard.log" }
           python tests/matrix.py 2>&1 | Tee-Object -FilePath out\matrix.log
+          $mx = $LASTEXITCODE
+          if ($mx -ne 0) { Add-Fail "suite tests/matrix.py failed (exit $mx) - see out\matrix.log" }
           python tests/features.py 2>&1 | Tee-Object -FilePath out\features.log
-          "features exit: $LASTEXITCODE" | Tee-Object -FilePath out\features-exit.txt -Append
+          $ft = $LASTEXITCODE
+          "features exit: $ft" | Tee-Object -FilePath out\features-exit.txt -Append
+          if ($ft -ne 0) { Add-Fail "suite tests/features.py failed (exit $ft) - see out\features.log" }
           python tests/secrets_dpapi.py 2>&1 | Tee-Object -FilePath out\secrets.log
-          "secrets exit: $LASTEXITCODE" | Tee-Object -FilePath out\secrets-exit.txt -Append
+          $sd = $LASTEXITCODE
+          "secrets exit: $sd" | Tee-Object -FilePath out\secrets-exit.txt -Append
+          if ($sd -ne 0) { Add-Fail "suite tests/secrets_dpapi.py failed (exit $sd) - see out\secrets.log" }
           python tests/stagebc.py 2>&1 | Tee-Object -FilePath out\stagebc.log
-          "stagebc exit: $LASTEXITCODE" | Tee-Object -FilePath out\stagebc-exit.txt -Append
+          $sb = $LASTEXITCODE
+          "stagebc exit: $sb" | Tee-Object -FilePath out\stagebc-exit.txt -Append
+          if ($sb -ne 0) { Add-Fail "suite tests/stagebc.py failed (exit $sb) - see out\stagebc.log" }
           python -m pip install --quiet playwright 2>&1 | Tee-Object -FilePath out\pip.log
           python tests/pageadd.py > out\pageadd.log 2>&1
           $pa = $LASTEXITCODE
@@ -134,17 +142,38 @@ jobs:
           $na = $LASTEXITCODE
           Get-Content out\nonascii.log -Encoding utf8 | Write-Host
           if ($na -ne 0) { Add-Fail "suite tests/nonascii.py failed (exit $na) - see out\nonascii.log" }
+          # each exit code is read straight after its own suite. It used to be written after the
+          # next suite had already run, so a crash in ui.py was recorded as picker's result and
+          # the job went green with a suite dead in it.
           python tests/ui.py 2>&1 | Tee-Object -FilePath out\ui.log
+          $ui = $LASTEXITCODE
+          "ui exit: $ui" | Tee-Object -FilePath out\ui-exit.txt -Append
+          if ($ui -ne 0) { Add-Fail "suite tests/ui.py failed (exit $ui) - see out\ui.log" }
           python tests/picker.py 2>&1 | Tee-Object -FilePath out\picker.log
-          "ui exit: $LASTEXITCODE" | Tee-Object -FilePath out\ui-exit.txt -Append
+          $pk = $LASTEXITCODE
+          if ($pk -ne 0) { Add-Fail "suite tests/picker.py failed (exit $pk) - see out\picker.log" }
           python tests/blext.py 2>&1 | Tee-Object -FilePath out\blext.log
-          "blext exit: $LASTEXITCODE" | Tee-Object -FilePath out\blext-exit.txt -Append
+          $bx = $LASTEXITCODE
+          "blext exit: $bx" | Tee-Object -FilePath out\blext-exit.txt -Append
+          if ($bx -ne 0) { Add-Fail "suite tests/blext.py failed (exit $bx) - see out\blext.log" }
           python tests/ytsend.py 2>&1 | Tee-Object -FilePath out\ytsend.log
+          $yt = $LASTEXITCODE
+          if ($yt -ne 0) { Add-Fail "suite tests/ytsend.py failed (exit $yt) - see out\ytsend.log" }
           python tests/sweep.py 2>&1 | Tee-Object -FilePath out\sweep.log
+          $sw2 = $LASTEXITCODE
+          if ($sw2 -ne 0) { Add-Fail "suite tests/sweep.py failed (exit $sw2) - see out\sweep.log" }
           python tests/blkomlive.py 2>&1 | Tee-Object -FilePath out\blkomlive.log
+          $bl = $LASTEXITCODE
+          if ($bl -ne 0) { Add-Fail "suite tests/blkomlive.py failed (exit $bl) - see out\blkomlive.log" }
           python tests/manga.py 2>&1 | Tee-Object -FilePath out\manga.log
+          $mn = $LASTEXITCODE
+          if ($mn -ne 0) { Add-Fail "suite tests/manga.py failed (exit $mn) - see out\manga.log" }
           python tests/manga_sec.py 2>&1 | Tee-Object -FilePath out\manga_sec.log
+          $ms = $LASTEXITCODE
+          if ($ms -ne 0) { Add-Fail "suite tests/manga_sec.py failed (exit $ms) - see out\manga_sec.log" }
           python tests/update.py 2>&1 | Tee-Object -FilePath out\update.log
+          $up = $LASTEXITCODE
+          if ($up -ne 0) { Add-Fail "suite tests/update.py failed (exit $up) - see out\update.log" }
           Copy-Item "$dir\scripts\helper.log" out\helper-final.log -ErrorAction SilentlyContinue
           $LASTEXITCODE | Out-File out\exit.txt
       - name: Uninstall
@@ -391,10 +420,9 @@ jobs:
           if (!$ok) { Add-Fail "the old build's helper never answered"; throw "helper never answered" }
           Start-Sleep 3
           $env:ESM_DIR = $dir; $env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"
-          # the old installer is already in the working folder under another name: decoykill
-          # installs again, so it gets the name it expects, and it runs last
-          Copy-Item old-setup.exe ESM-Download-Setup.exe -Force
-          foreach ($suite in @('engineact', 'ffmpegwait', 'oldproof', 'sessionfail', 'decoykill')) {
+          # decoykill is not here: its fix landed in 1.2.5, so 1.2.11 already passes it. The
+          # oldinstaller job installs the build from just before that and runs it there.
+          foreach ($suite in @('engineact', 'ffmpegwait', 'sessionfail')) {
             python "tests/$suite.py" > "out/$suite-old.log" 2>&1
             $code = $LASTEXITCODE
             Get-Content "out/$suite-old.log" -Encoding utf8 | Write-Host
@@ -423,5 +451,65 @@ jobs:
         if: always()
         with:
           name: results-oldbuild
+          path: |
+            out
+  oldinstaller:
+    # decoykill proves the installer stops only the copy under the install folder, never a
+    # process that merely shares its name. That fix landed in 1.2.5, so 1.2.11 is already too
+    # new to show it: this job installs the build from just before it (a6a5b62) and requires the
+    # check to go red there. On a build that passes it, the job fails: a check that is green on
+    # the old code proves nothing.
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Take the pre-1.2.5 installer out of history
+        shell: pwsh
+        run: |
+          git fetch --depth 1 origin a6a5b62f4809b4abf42087ce4b8628e63cc9d251 2>&1 | Write-Host
+          if ($LASTEXITCODE -ne 0) { git fetch --depth 400 origin main 2>&1 | Write-Host }
+          # cmd does the redirect: PowerShell would rewrite the bytes as text
+          cmd /c "git show a6a5b62f4809b4abf42087ce4b8628e63cc9d251:ESM-Download-Setup.exe > old-setup.exe"
+          $n = (Get-Item old-setup.exe).Length
+          "old installer bytes: $n"
+          if ($n -ne 37590681) { throw "the pre-1.2.5 installer did not come out of history intact ($n bytes)" }
+          Copy-Item old-setup.exe ESM-Download-Setup.exe -Force
+      - name: Install that build, so decoykill has a running copy to replace
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "$PWD\old-setup.exe" -ArgumentList '/S' -Wait -PassThru
+          "installer exit code: $($p.ExitCode)"
+          $dir = "$env:LOCALAPPDATA\ESM-Download"
+          if (!(Test-Path "$dir\ESM-Download.exe")) { throw "launcher missing after the old install" }
+          "installed the pre-1.2.5 build"
+      - name: decoykill must fail on that build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          function Add-Fail($m) { "FAIL $m" | Tee-Object -FilePath out\FAILURES.txt -Append }
+          $env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"
+          python tests/decoykill.py > out\decoykill-old.log 2>&1
+          $code = $LASTEXITCODE
+          Get-Content out\decoykill-old.log -Encoding utf8 | Write-Host
+          "decoykill on the pre-1.2.5 build: exit $code (must be non-zero)"
+          $fails = @(Select-String -Path "out/decoykill-old.log" -Pattern '^FAIL ' -ErrorAction SilentlyContinue)
+          "named failures from decoykill on that build: $($fails.Count)"
+          if ($code -eq 0) { Add-Fail "tests/decoykill.py passed on the pre-1.2.5 build, so it is not proving the fix" }
+          if ($fails.Count -eq 0) { Add-Fail "tests/decoykill.py failed on the pre-1.2.5 build without naming a failure - a crash is not a red test" }
+          exit 0
+      - name: Consolidated results - every failure in one place
+        if: always()
+        shell: pwsh
+        run: |
+          $f = @()
+          if (Test-Path out\FAILURES.txt) { $f += Get-Content out\FAILURES.txt }
+          "==== CONSOLIDATED FAIL LIST (pre-1.2.5 installer) ===="
+          if ($f.Count -eq 0) { "no failures" } else { $f | ForEach-Object { $_ } }
+          "==== end of consolidated list ===="
+          if ($f.Count -gt 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-oldinstaller
           path: |
             out

@@ -561,8 +561,13 @@ with sync_playwright() as pw:
         "found in %s status=%s" % (meth3, st3))
     g3 = (it3 or {}).get("gid")
     if g3:
-        rpc("aria2.remove", [g3])
-        rpc("aria2.removeDownloadResult", [g3])
+        # it may already be gone: the page takes a finished job out of the engine itself, and a
+        # cleanup that assumes the gid is still there crashes the suite after the check passed
+        for _m in ("aria2.remove", "aria2.removeDownloadResult"):
+            try:
+                rpc(_m, [g3])
+            except Exception:
+                pass
     # the explicit exception still starts at once
     pgn.evaluate("document.querySelector('#btnAdd').click()")
     pgn.wait_for_selector("#addUrl", state="visible", timeout=10000)
