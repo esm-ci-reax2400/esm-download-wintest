@@ -158,6 +158,54 @@ for g in (gid, inside_gid):
         except Exception:
             pass
 
+def post(path, obj):
+    req = urllib.request.Request(BASE + path, data=json.dumps(obj).encode(), method="POST")
+    req.add_header("Content-Type", "application/json")
+    req.add_header("X-ESM-Token", SECRET)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8", "replace")
+
+# B34: a paused job with an outside destination must not be resumable into that path. Logging
+# it and leaving it in the queue would make it a button; the audit takes it out, and the resume
+# route the window uses refuses while it points there.
+paused_gid = rpc("aria2.addUri", [["http://127.0.0.1:1/esm-paused-outside.txt"],
+                                 {"dir": ROOT, "out": "..\\esm-paused-outside.txt",
+                                  "pause": "true"}]).get("result")
+time.sleep(1)
+paused_path = os.path.join(os.environ["LOCALAPPDATA"], "esm-paused-outside.txt")
+try:
+    st_p = rpc("aria2.tellStatus", [paused_gid, ["status", "files", "dir", "out"]]).get("result") or {}
+    rec_path = ((st_p.get("files") or [{}])[0] or {}).get("path") or ""
+except Exception:
+    rec_path = ""
+check("B34 the paused plant really points outside the roots",
+      points_at([rec_path], paused_path), "planted=%r expected=%r" % (rec_path, paused_path))
+get("/audit", token=SECRET)
+time.sleep(1)
+gone = False
+try:
+    rpc("aria2.tellStatus", [paused_gid, ["status"]])
+except Exception as e:
+    gone = "not found" in str(e).lower() or "gid" in str(e).lower()
+check("B34 a paused job outside the roots is taken out of the queue", gone,
+      "still in the queue" if not gone else "removed")
+st2, body2 = post("/win/act", {"src": "aria", "id": paused_gid, "op": "resume"})
+try:
+    j2 = json.loads(body2)
+except Exception:
+    j2 = {}
+check("B34 resume refuses it and names the folder",
+      j2.get("ok") is False and points_at([str(j2.get("error") or "")], paused_path),
+      "status %s body %s" % (st2, body2[:200]))
+check("B34 nothing was written at the outside path", not os.path.exists(paused_path), paused_path)
+try:
+    rpc("aria2.removeDownloadResult", [paused_gid])
+except Exception:
+    pass
+
 print("")
 print("round3: %d failed" % len(FAILED))
 sys.exit(1 if FAILED else 0)

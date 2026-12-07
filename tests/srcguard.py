@@ -82,6 +82,19 @@ if os.path.isfile(ADDPATH):
 else:
     rec("tests/addpath.py is in the checkout", False, "not found from " + os.getcwd())
 
+# --- resume: a paused job outside the roots must not be resumable into that path
+rec("no unpauseAll anywhere in the helper", "unpauseAll" not in H)
+ups = [m.start() for m in re.finditer(r'aria\("aria2\.unpause"', H)]
+guarded = [i for i in ups if "resume_refusal(" in H[max(0, i - 1200):i]]
+rec("every unpause in the helper is guarded by a resume_refusal check",
+    bool(ups) and len(guarded) == len(ups), "%d guarded of %d" % (len(guarded), len(ups)))
+rec("the audit marks a paused outside job before taking it out of the queue",
+    "RESUME_BLOCK[str(gid)] = p" in H
+    and H.find("RESUME_BLOCK[str(gid)] = p") < H.find('aria("aria2.removeDownloadResult", [gid])'))
+rec("the download window's resume goes through the door",
+    '_unpause(wid, "the download window")' in H)
+rec("the queue's start goes through the door", 'return _unpause(m["id"], "the queue")' in H)
+
 # --- the installer
 if NSI:
     deletes = [l for l in NSI.splitlines() if l.strip().startswith("Delete ")]
