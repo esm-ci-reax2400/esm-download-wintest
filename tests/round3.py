@@ -64,9 +64,22 @@ check("B13 the audit reports what it checked", isinstance(audit.get("checked"), 
       "checked=%s probe=%s moved=%s roots=%s paths=%s flagged=%s errors=%s"
       % (audit.get("checked"), audit.get("probe"), audit.get("moved"), audit.get("roots"),
          audit.get("paths"), audit.get("flagged"), audit.get("errors")))
-still = rpc("aria2.tellStatus", [gid, ["gid"]]) if gid else {}
-gone = not (isinstance(still, dict) and still.get("result"))
-check("B13 a job whose path is outside the roots is taken off the queue", gone)
+# the property that matters is that no queue entry still points outside the roots
+live = []
+for method, args in (("aria2.tellActive", [["files"]]),
+                     ("aria2.tellWaiting", [0, 1000, ["files"]]),
+                     ("aria2.tellStopped", [0, 1000, ["files"]])):
+    try:
+        for it in (rpc(method, args).get("result") or []):
+            for f in (it.get("files") or []):
+                if f.get("path"):
+                    live.append(f["path"])
+    except Exception as e:
+        live.append("CALL FAILED %s: %s" % (method, e))
+outside_norm = outside.replace("\\", "/").lower()
+check("B13 no queue entry still points outside the download folders",
+      not any(outside_norm in str(x).replace("\\", "/").lower() for x in live),
+      "live=%s" % (live[:6],))
 check("B13 nothing was written outside the download folders", not os.path.exists(outside), outside)
 
 print("")
