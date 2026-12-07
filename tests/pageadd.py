@@ -50,6 +50,16 @@ def jobs_named(name):
     return out
 
 
+# this suite is about the page's add path, not about where the app's base folder points: it
+# puts the base folder back to the default first, so the folder it checks is the folder it
+# means even if an earlier suite left a base folder behind
+try:
+    _r = urllib.request.Request(H + "/settings", data=json.dumps({"baseDir": ""}).encode(), method="POST",
+                                headers={"Content-Type": "application/json", "X-ESM-Token": SEC})
+    urllib.request.urlopen(_r, timeout=20).read()
+except Exception as e:
+    rec("the base folder could be put back to the default", False, str(e)[:120])
+
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 with sync_playwright() as pw:

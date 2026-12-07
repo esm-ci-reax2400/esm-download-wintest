@@ -20,6 +20,11 @@ T = os.path.join(os.environ.get("RUNNER_TEMP", "C:\\Temp"), "esm ui"); os.makedi
 os.makedirs(os.path.join(T, "Documents"), exist_ok=True)
 OUT = os.path.join(os.getcwd(), "out"); os.makedirs(OUT, exist_ok=True)
 
+# this suite works in its own temp folder, so that folder has to be a download root and the
+# base folder has to be the default: a base folder left behind by an earlier suite made every
+# folder here "outside the download folders" and the video job below was refused with a 400
+call("POST", "/settings", {"baseDir": "", "videoDir": T})
+
 # a paused PDF so the category filter has something to show
 g = rpc("aria2.addUri", [["https://proof.ovh.net/files/1Mb.dat"],
                           {"dir": os.path.join(T, "Documents"), "out": "ui-cat-test.pdf", "pause": "true"}])["result"]

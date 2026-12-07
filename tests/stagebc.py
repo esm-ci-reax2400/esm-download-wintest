@@ -140,6 +140,10 @@ except Exception:
     pass
 
 # ---- 4. the series name template, applied when a batch adds an episode
+# the base folder is shared with every later suite, so what was here before is kept and put
+# back at the end: it was left as this suite's temp folder, and pageadd, nonascii and ui all
+# then wrote or were refused relative to it
+_BASE_BEFORE = (call("GET", "/settings").get("settings") or {}).get("baseDir", "")
 call("POST", "/settings", {"seriesTemplate": "{show} S01E{ep2}", "baseDir": T})
 b = call("POST", "/batchadd", {"items": [{"url": "https://proof.ovh.net/files/1Mb.dat", "name": "Example Show Ep 3.mp4"}],
                                "folder": "Example Show", "start": False})
@@ -172,6 +176,7 @@ for d in active() + waiting() + stopped():
 rec("the next episode started by itself after the first finished",
     st1 == "complete" and st2 in ("active", "complete"), "ep1 %s, ep2 %s" % (st1, st2))
 call("POST", "/settings", {"autoNext": "0"})
+call("POST", "/settings", {"baseDir": _BASE_BEFORE})
 
 # ---- 6. the log is readable and honest about a failure
 try:
