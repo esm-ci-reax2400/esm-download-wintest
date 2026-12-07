@@ -86,9 +86,15 @@ def session_plant_absent(rpc, rec, stop, start, sess_path, plant_dir, name="sani
     # path from the one this check is about, and it has to say so instead of testing it.
     if still_running is not None:
         left = still_running()
+        if left:
+            stop()
+            left = still_running()
         rec("nothing from the install folder is still running when the plant is written", not left,
             str(left[:3])[:160])
         if left:
+            # the app is down and this check cannot run; put it back up before leaving, or every
+            # suite after this one talks to a closed port
+            start()
             return False
     with open(sess_path, "w", encoding="utf-8") as f:
         f.write("https://proof.ovh.net/files/1Mb.dat\n  dir=%s\n  out=%s\n" % (plant_dir, name))
