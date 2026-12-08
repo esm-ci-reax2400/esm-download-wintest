@@ -440,7 +440,7 @@ def popup_closes_after_start(app):
 
 
 def wait_slots_in_settings(app, helper):
-    if 'id="schSlots"' not in app:
+    if 'id="setSlots"' not in app:
         return False, "Settings has no field for the number"
     if "waitSlots" not in app:
         return False, "the page never sends the number"
