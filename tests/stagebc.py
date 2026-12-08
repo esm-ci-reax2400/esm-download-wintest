@@ -163,6 +163,10 @@ rec("a name with no episode number is kept as it is",
 # ---- 5. automatic next episode: the next waiting file in the same folder starts itself
 call("POST", "/settings", {"seriesTemplate": "", "autoNext": "1", "waitSlots": "0"})
 rpc("aria2.unpauseAll", [])
+for _ in range(60):
+    if len(active()) <= 3:
+        break
+    time.sleep(1)
 folder = os.path.join(T, "Auto Next")
 os.makedirs(folder, exist_ok=True)
 g1 = rpc("aria2.addUri", [["https://proof.ovh.net/files/1Mb.dat"], {"dir": folder, "out": "Ep1.mp4", "pause": "true"}])["result"]
@@ -174,8 +178,13 @@ st2 = "gone"
 for d in active() + waiting() + stopped():
     if d.get("gid") == g2:
         st2 = d.get("status")
+_ep1 = {}
+for d in active() + waiting() + stopped():
+    if d.get("gid") == g1:
+        _ep1 = d
 rec("the next episode started by itself after the first finished",
-    st1 == "complete" and st2 in ("active", "complete"), "ep1 %s, ep2 %s" % (st1, st2))
+    st1 == "complete" and st2 in ("active", "complete"),
+    "ep1 %s%s, ep2 %s" % (st1, (" (" + str(_ep1.get("errorMessage"))[:120] + ")") if _ep1.get("errorMessage") else "", st2))
 call("POST", "/settings", {"autoNext": "0", "waitSlots": "1"})
 call("POST", "/settings", {"baseDir": _BASE_BEFORE})
 

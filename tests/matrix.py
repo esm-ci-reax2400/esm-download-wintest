@@ -71,6 +71,12 @@ try:
     # the waiting list starts its own items now, so a fixed four seconds can catch this one
     # still queued behind them: wait until it has really moved before pausing it
     hcall("POST", "/settings", {"waitSlots": "0"})
+    # the engine has a fixed number of slots and earlier suites may still hold them: wait for a
+    # free one, otherwise this download sits queued and the pause measures nothing
+    for _ in range(60):
+        if len(rpc("aria2.tellActive", []).get("result") or []) <= 3:
+            break
+        time.sleep(1)
     g = rpc("aria2.addUri", [["https://proof.ovh.net/files/10Mb.dat"], {"dir": d, "max-download-limit": "700K", "split": "1", "max-connection-per-server": "1"}]); GIDS.append(g)
     for _ in range(40):
         time.sleep(1)

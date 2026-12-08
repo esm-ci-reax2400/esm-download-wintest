@@ -556,20 +556,37 @@ with sync_playwright() as pw:
         meth in ("aria2.tellActive", "aria2.tellStopped")
         and (it or {}).get("status") in ("active", "complete"),
         "found in %s status=%s" % (meth, (it or {}).get("status")))
-    # opening the window again must not undo a pause he made by hand: a bigger file, paused
-    # from the page, then the page is reloaded and the row must still be paused
+    # opening the window again must not undo a pause he made by hand. The file is slowed on
+    # purpose (300 KB/s in the add window's own speed field) so it is still running when the
+    # page pauses it - a fast file is over before a pause can mean anything.
     pgn.evaluate("document.querySelector('#btnAdd').click()")
     pgn.wait_for_selector("#addUrl", state="visible", timeout=10000)
-    pgn.fill("#addUrl", "https://proof.ovh.net/files/100Mb.dat")
+    pgn.fill("#addUrl", "https://proof.ovh.net/files/10Mb.dat")
     pgn.fill("#addName", "ui-hold.bin")
+    pgn.evaluate("() => { const m = document.querySelector('#addMore'); if (m) m.open = true; const l = document.querySelector('#addLimit'); if (l) l.value = '300'; }")
     pgn.evaluate("document.querySelector('#btnAddToList').click()")
     methh = ith = None
-    for _ in range(20):
+    for _ in range(30):
         time.sleep(1)
         methh, ith = find_by_name("ui-hold.bin")
         if methh == "aria2.tellActive":
             break
     row = pgn.locator("#rows tr", has_text="ui-hold.bin").first
+    found_row = row.count() > 0
+    rec("the slowed download is running, so a pause can be measured", found_row and methh == "aria2.tellActive",
+        "row=%s found in %s status=%s" % (found_row, methh, (ith or {}).get("status")))
+    if not (found_row and methh == "aria2.tellActive"):
+        for _it in (ith, it):
+            g_ = (_it or {}).get("gid")
+            if g_:
+                for _m in ("aria2.remove", "aria2.removeDownloadResult"):
+                    try:
+                        rpc(_m, [g_])
+                    except Exception:
+                        pass
+        pgn.close()
+        print("SUMMARY", sum(1 for _, ok in res if ok), "passed of", len(res))
+        sys.exit(1)
     row.click()
     time.sleep(1)
     pgn.evaluate("document.querySelector('#btnPause').click()")
