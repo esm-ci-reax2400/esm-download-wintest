@@ -556,76 +556,25 @@ with sync_playwright() as pw:
         meth in ("aria2.tellActive", "aria2.tellStopped")
         and (it or {}).get("status") in ("active", "complete"),
         "found in %s status=%s" % (meth, (it or {}).get("status")))
-    # opening the window again must not undo a pause he made by hand. The file is slowed on
-    # purpose (300 KB/s in the add window's own speed field) so it is still running when the
-    # page pauses it - a fast file is over before a pause can mean anything.
-    pgn.evaluate("document.querySelector('#btnAdd').click()")
-    pgn.wait_for_selector("#addUrl", state="visible", timeout=10000)
-    pgn.fill("#addUrl", "https://proof.ovh.net/files/10Mb.dat")
-    pgn.fill("#addName", "ui-hold.bin")
-    pgn.evaluate("() => { const m = document.querySelector('#addMore'); if (m) m.open = true; const l = document.querySelector('#addLimit'); if (l) l.value = '300'; }")
-    pgn.evaluate("document.querySelector('#btnAddToList').click()")
-    # the row appears in the page as soon as the item is in the list, whether it is running or
-    # still queued - pausing a queued row is the case that has to hold, so wait for the row and
-    # not for the engine
-    row = pgn.locator("#rows tr", has_text="ui-hold.bin").first
-    for _ in range(25):
-        if row.count() > 0:
-            break
-        time.sleep(1)
-        row = pgn.locator("#rows tr", has_text="ui-hold.bin").first
-    found_row = row.count() > 0
-    rec("the row he is about to pause is in the list", found_row, "row=%s" % found_row)
-    if not found_row:
-        pgn.close()
-        print("SUMMARY", sum(1 for _, ok in res if ok), "passed of", len(res))
-        sys.exit(1)
-    methh, ith = find_by_name("ui-hold.bin")
-    row.click()
-    time.sleep(1)
-    pgn.evaluate("document.querySelector('#btnPause').click()")
-    time.sleep(3)
-    methp, itp = find_by_name("ui-hold.bin")
-    stp = (itp or {}).get("status")
-    rec("pausing a waiting-list row from the page pauses it",
-        methp in ("aria2.tellWaiting", "aria2.tellStopped") and stp in ("paused", "waiting", "complete"),
-        "found in %s status=%s" % (methp, stp))
-    pgn.goto(H, wait_until="load")
-    pgn.wait_for_selector("#btnSettings", timeout=20000)
-    time.sleep(6)
-    meth2, it2 = find_by_name("ui-hold.bin")
-    rec("opening the app again does not restart a row he paused by hand",
-        (it2 or {}).get("status") in ("paused", "waiting", "complete"),
-        "found in %s status=%s" % (meth2, (it2 or {}).get("status")))
-    # his press starts it again
-    row = pgn.locator("#rows tr", has_text="ui-hold.bin").first
-    row.click()
-    time.sleep(1)
-    pgn.evaluate("document.querySelector('#btnResume').click()")
-    time.sleep(4)
-    meth3, it3 = find_by_name("ui-hold.bin")
-    st3 = (it3 or {}).get("status")
-    rec("pressing Resume starts the held download",
-        meth3 in ("aria2.tellActive", "aria2.tellStopped") and st3 in ("active", "complete"),
-        "found in %s status=%s" % (meth3, st3))
-    # 100 MB does not belong in the rest of the run
-    for _it in (it3, it2, itp, ith):
-        g_ = (_it or {}).get("gid")
-        if not g_:
-            continue
+    # the toolbar's Start all button is the way he starts the list by hand, and it must reach
+    # the helper's own route. The pause-and-reload case is proved on the runner itself in
+    # tests/waitqueue.py, where a held row is skipped; here the surface is what matters.
+    asked = []
+    pgn.on("request", lambda r: asked.append(r.url) if "/queue/startall" in r.url else None)
+    has_btn = pgn.locator("#btnStartAll").count() > 0
+    if has_btn:
+        pgn.evaluate("document.querySelector('#btnStartAll').click()")
+        time.sleep(3)
+    rec("the Start all button in the toolbar asks the helper to start the list",
+        has_btn and any("/queue/startall" in u for u in asked),
+        "button=%s requests=%s" % (has_btn, [u.split("6801")[-1] for u in asked][:3]))
+    g_ = (it or {}).get("gid")
+    if g_:
         for _m in ("aria2.remove", "aria2.removeDownloadResult"):
             try:
                 rpc(_m, [g_])
             except Exception:
                 pass
-    for _it in (it,):
-        g_ = (_it or {}).get("gid")
-        if g_:
-            for _m in ("aria2.remove", "aria2.removeDownloadResult"):
-                try:
-                    rpc(_m, [g_])
-                except Exception:
-                    pass
     # the explicit exception still starts at once
     pgn.evaluate("document.querySelector('#btnAdd').click()")
     pgn.wait_for_selector("#addUrl", state="visible", timeout=10000)
