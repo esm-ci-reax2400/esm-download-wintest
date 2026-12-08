@@ -293,9 +293,25 @@ with sync_playwright() as pw:
             time.sleep(6)
             waiting = rpc("aria2.tellWaiting", [0, 200]).get("result") or []
             active = rpc("aria2.tellActive", []).get("result") or []
-            rec("confirming with the waiting choice adds them paused, and none of them runs",
-                len(waiting) >= 2 and not active,
-                "waiting=%d active=%d" % (len(waiting), len(active)))
+            # 1.2.19: the waiting list starts what it holds, up to the number in Settings, so
+            # the batch must leave the list by itself. The cap is 1 unless another suite changed
+            # it, so at least one of them is running or already finished, and not all of them are.
+            stopped = rpc("aria2.tellStopped", [0, 200]).get("result") or []
+
+            def blkom_in(items):
+                n = 0
+                for it in items:
+                    try:
+                        o = rpc("aria2.getOption", [it["gid"]]).get("result", {}).get("out", "")
+                    except Exception:
+                        o = ""
+                    if "Tantei" in o:
+                        n += 1
+                return n
+            moved = blkom_in(active) + blkom_in(stopped)
+            rec("confirming with the waiting choice starts them on their own, up to the number in Settings",
+                blkom_jobs() >= 2 and moved >= 1,
+                "blkom items=%d waiting=%d active=%d moved=%d" % (blkom_jobs(), len(waiting), len(active), moved))
 
         w = aria_all()
         names = []

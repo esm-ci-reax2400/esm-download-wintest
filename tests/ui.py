@@ -514,7 +514,7 @@ with sync_playwright() as pw:
     pgc.screenshot(path=os.path.join(OUT, "ui-after-clear.png"))
     pgc.close()
 
-    # --- nothing starts by itself: an add waits until he presses Start queue or Resume ---
+    # --- the waiting list starts by itself, and a row he paused by hand stays paused ---
     def find_by_name(nm):
         # tellStopped matters: this download is 1 MB and finishes in under a second, so by the
         # time a check looks it is neither active nor waiting - it is done, which is the result
@@ -532,49 +532,89 @@ with sync_playwright() as pw:
     pgn.goto(H, wait_until="load")
     pgn.wait_for_selector("#btnSettings", timeout=20000)
     time.sleep(2)
+    # this suite sets the number it needs instead of inheriting one from another suite: one
+    # item at a time is the default, and the checks below read like it
+    pgn.evaluate("HB('/settings',{waitSlots:'1'})")
+    time.sleep(1)
     pgn.evaluate("document.querySelector('#btnAdd').click()")
     pgn.wait_for_selector("#addUrl", state="visible", timeout=10000)
     pgn.fill("#addUrl", "https://proof.ovh.net/files/1Mb.dat")
     pgn.fill("#addName", "ui-wait.bin")
     hint = pgn.inner_text("#addWaitHint")
     pgn.evaluate("document.querySelector('#btnAddToList').click()")
-    time.sleep(4)
-    meth, it = find_by_name("ui-wait.bin")
-    rec("the add window says plainly that the item waits for his press",
-        "Nothing starts by itself" in hint, hint[:120])
-    rec("adding without choosing Download now leaves the download waiting, not running",
-        meth == "aria2.tellWaiting" and (it or {}).get("status") in ("paused", "waiting"),
+    # 1.2.19: the waiting list starts it on its own, so it must leave the waiting list with no
+    # press at all. Give the runner a few seconds, then look.
+    meth = it = None
+    for _ in range(15):
+        time.sleep(1)
+        meth, it = find_by_name("ui-wait.bin")
+        if meth in ("aria2.tellActive", "aria2.tellStopped"):
+            break
+    rec("the add window says the item starts by itself",
+        "starts by itself" in hint, hint[:140])
+    rec("adding without Download now starts on its own, no press",
+        meth in ("aria2.tellActive", "aria2.tellStopped")
+        and (it or {}).get("status") in ("active", "complete"),
         "found in %s status=%s" % (meth, (it or {}).get("status")))
-    # opening the window again must not start it
+    # opening the window again must not undo a pause he made by hand: a bigger file, paused
+    # from the page, then the page is reloaded and the row must still be paused
+    pgn.evaluate("document.querySelector('#btnAdd').click()")
+    pgn.wait_for_selector("#addUrl", state="visible", timeout=10000)
+    pgn.fill("#addUrl", "https://proof.ovh.net/files/100Mb.dat")
+    pgn.fill("#addName", "ui-hold.bin")
+    pgn.evaluate("document.querySelector('#btnAddToList').click()")
+    methh = ith = None
+    for _ in range(20):
+        time.sleep(1)
+        methh, ith = find_by_name("ui-hold.bin")
+        if methh == "aria2.tellActive":
+            break
+    row = pgn.locator("#rows tr", has_text="ui-hold.bin").first
+    row.click()
+    time.sleep(1)
+    pgn.evaluate("document.querySelector('#btnPause').click()")
+    time.sleep(3)
+    methp, itp = find_by_name("ui-hold.bin")
+    stp = (itp or {}).get("status")
+    rec("pausing a waiting-list row from the page pauses it",
+        methp in ("aria2.tellWaiting", "aria2.tellStopped") and stp in ("paused", "waiting", "complete"),
+        "found in %s status=%s" % (methp, stp))
     pgn.goto(H, wait_until="load")
     pgn.wait_for_selector("#btnSettings", timeout=20000)
-    time.sleep(5)
-    meth2, it2 = find_by_name("ui-wait.bin")
-    rec("opening the app again does not start it",
-        meth2 == "aria2.tellWaiting" and (it2 or {}).get("status") in ("paused", "waiting"),
+    time.sleep(6)
+    meth2, it2 = find_by_name("ui-hold.bin")
+    rec("opening the app again does not restart a row he paused by hand",
+        (it2 or {}).get("status") in ("paused", "waiting", "complete"),
         "found in %s status=%s" % (meth2, (it2 or {}).get("status")))
-    # his press starts it
-    row = pgn.locator("#rows tr", has_text="ui-wait.bin").first
+    # his press starts it again
+    row = pgn.locator("#rows tr", has_text="ui-hold.bin").first
     row.click()
     time.sleep(1)
     pgn.evaluate("document.querySelector('#btnResume').click()")
-    time.sleep(5)
-    meth3, it3 = find_by_name("ui-wait.bin")
+    time.sleep(4)
+    meth3, it3 = find_by_name("ui-hold.bin")
     st3 = (it3 or {}).get("status")
-    # what has to be proved is that it left the waiting list because his press started it:
-    # running now, or already finished because 1 MB is over before the next look
-    rec("pressing Resume starts the waiting download",
+    rec("pressing Resume starts the held download",
         meth3 in ("aria2.tellActive", "aria2.tellStopped") and st3 in ("active", "complete"),
         "found in %s status=%s" % (meth3, st3))
-    g3 = (it3 or {}).get("gid")
-    if g3:
-        # it may already be gone: the page takes a finished job out of the engine itself, and a
-        # cleanup that assumes the gid is still there crashes the suite after the check passed
+    # 100 MB does not belong in the rest of the run
+    for _it in (it3, it2, itp, ith):
+        g_ = (_it or {}).get("gid")
+        if not g_:
+            continue
         for _m in ("aria2.remove", "aria2.removeDownloadResult"):
             try:
-                rpc(_m, [g3])
+                rpc(_m, [g_])
             except Exception:
                 pass
+    for _it in (it,):
+        g_ = (_it or {}).get("gid")
+        if g_:
+            for _m in ("aria2.remove", "aria2.removeDownloadResult"):
+                try:
+                    rpc(_m, [g_])
+                except Exception:
+                    pass
     # the explicit exception still starts at once
     pgn.evaluate("document.querySelector('#btnAdd').click()")
     pgn.wait_for_selector("#addUrl", state="visible", timeout=10000)
