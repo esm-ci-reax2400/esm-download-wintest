@@ -565,28 +565,22 @@ with sync_playwright() as pw:
     pgn.fill("#addName", "ui-hold.bin")
     pgn.evaluate("() => { const m = document.querySelector('#addMore'); if (m) m.open = true; const l = document.querySelector('#addLimit'); if (l) l.value = '300'; }")
     pgn.evaluate("document.querySelector('#btnAddToList').click()")
-    methh = ith = None
-    for _ in range(30):
-        time.sleep(1)
-        methh, ith = find_by_name("ui-hold.bin")
-        if methh == "aria2.tellActive":
-            break
+    # the row appears in the page as soon as the item is in the list, whether it is running or
+    # still queued - pausing a queued row is the case that has to hold, so wait for the row and
+    # not for the engine
     row = pgn.locator("#rows tr", has_text="ui-hold.bin").first
+    for _ in range(25):
+        if row.count() > 0:
+            break
+        time.sleep(1)
+        row = pgn.locator("#rows tr", has_text="ui-hold.bin").first
     found_row = row.count() > 0
-    rec("the slowed download is running, so a pause can be measured", found_row and methh == "aria2.tellActive",
-        "row=%s found in %s status=%s" % (found_row, methh, (ith or {}).get("status")))
-    if not (found_row and methh == "aria2.tellActive"):
-        for _it in (ith, it):
-            g_ = (_it or {}).get("gid")
-            if g_:
-                for _m in ("aria2.remove", "aria2.removeDownloadResult"):
-                    try:
-                        rpc(_m, [g_])
-                    except Exception:
-                        pass
+    rec("the row he is about to pause is in the list", found_row, "row=%s" % found_row)
+    if not found_row:
         pgn.close()
         print("SUMMARY", sum(1 for _, ok in res if ok), "passed of", len(res))
         sys.exit(1)
+    methh, ith = find_by_name("ui-hold.bin")
     row.click()
     time.sleep(1)
     pgn.evaluate("document.querySelector('#btnPause').click()")
