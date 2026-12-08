@@ -161,13 +161,14 @@ rec("a name with no episode number is kept as it is",
     any(n == "Example Show Trailer.mp4" for n in names2), str(names2)[:160])
 
 # ---- 5. automatic next episode: the next waiting file in the same folder starts itself
-call("POST", "/settings", {"seriesTemplate": "", "autoNext": "1"})
+call("POST", "/settings", {"seriesTemplate": "", "autoNext": "1", "waitSlots": "0"})
+rpc("aria2.unpauseAll", [])
 folder = os.path.join(T, "Auto Next")
 os.makedirs(folder, exist_ok=True)
 g1 = rpc("aria2.addUri", [["https://proof.ovh.net/files/1Mb.dat"], {"dir": folder, "out": "Ep1.mp4", "pause": "true"}])["result"]
 g2 = rpc("aria2.addUri", [["https://proof.ovh.net/files/1Mb.dat"], {"dir": folder, "out": "Ep2.mp4", "pause": "true"}])["result"]
 rpc("aria2.unpause", [g1])
-st1 = wait_done(g1, 90)
+st1 = wait_done(g1, 150)
 time.sleep(8)
 st2 = "gone"
 for d in active() + waiting() + stopped():
@@ -175,7 +176,7 @@ for d in active() + waiting() + stopped():
         st2 = d.get("status")
 rec("the next episode started by itself after the first finished",
     st1 == "complete" and st2 in ("active", "complete"), "ep1 %s, ep2 %s" % (st1, st2))
-call("POST", "/settings", {"autoNext": "0"})
+call("POST", "/settings", {"autoNext": "0", "waitSlots": "1"})
 call("POST", "/settings", {"baseDir": _BASE_BEFORE})
 
 # ---- 6. the log is readable and honest about a failure

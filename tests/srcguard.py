@@ -167,7 +167,7 @@ POST_FIELDS = {
     "/torrent/select": {"gid", "files", "start"},
     "/settings": {"proxy", "user", "pass", "dupPolicy", "baseDir", "watchDir", "videoDir",
                   "browserLogin", "autoUpdate", "quotaMB", "afterAll", "autoSum",
-                  "seriesTemplate", "autoNext", "clipWatch", "categories"},
+                  "seriesTemplate", "autoNext", "clipWatch", "categories", "waitSlots"},
     "/download": {"url", "format", "name", "playlist", "dir", "session", "referer", "start",
                   "subs", "sublangs", "subonly", "clipstart", "clipend", "queue", "items",
                   "numbered", "proxy", "user", "pass"},

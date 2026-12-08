@@ -68,8 +68,16 @@ try:
     rec("large msi through GitHub redirect (%d MB in %ds)" % (os.path.getsize(p) // 1048576 if os.path.exists(p) else 0, time.time() - t0), ok and magic == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "%s %s" % (s["status"], os.path.basename(p)))
     # resume after pause
     d = os.path.join(base, "resume"); os.makedirs(d, exist_ok=True)
+    # the waiting list starts its own items now, so a fixed four seconds can catch this one
+    # still queued behind them: wait until it has really moved before pausing it
+    hcall("POST", "/settings", {"waitSlots": "0"})
     g = rpc("aria2.addUri", [["https://proof.ovh.net/files/10Mb.dat"], {"dir": d, "max-download-limit": "700K", "split": "1", "max-connection-per-server": "1"}]); GIDS.append(g)
-    time.sleep(4); rpc("aria2.pause", [g]); time.sleep(2)
+    for _ in range(40):
+        time.sleep(1)
+        st = rpc("aria2.tellStatus", [g, ["status", "completedLength"]])
+        if int(st.get("completedLength") or 0) > 100000:
+            break
+    rpc("aria2.pause", [g]); time.sleep(2)
     s1 = rpc("aria2.tellStatus", [g, ["status", "completedLength"]]); part = int(s1["completedLength"])
     rec("pause stops with partial data", s1["status"] == "paused" and 0 < part < 10 * 1048576, "%s %d bytes" % (s1["status"], part))
     rpc("aria2.changeOption", [g, {"max-download-limit": "0"}]); rpc("aria2.unpause", [g]); s = wait(g, 60)
@@ -85,5 +93,5 @@ finally:
             except Exception:
                 pass
     shutil.rmtree(base, ignore_errors=True)
-    hcall("POST", "/settings", {"baseDir": _SET_BEFORE.get("baseDir", "")})
+    hcall("POST", "/settings", {"baseDir": _SET_BEFORE.get("baseDir", ""), "waitSlots": "1"})
 print("SUMMARY", sum(res), "passed of", len(res)); sys.exit(0 if all(res) else 1)
