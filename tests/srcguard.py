@@ -357,6 +357,31 @@ def one_window_wiring(app, helper):
     return (not bad), "; ".join(bad) or "the window opens from Download now and Resume, one per job"
 
 
+def ffmpeg_only_when_needed(helper):
+    """A job that cannot merge must not wait for the ffmpeg download.
+
+    1.2.18: wait_for_ffmpeg(job) sat unguarded at the top of start_download, so every video -
+    including one ready-made file from a site that never merges - waited behind 113 MB before a
+    byte of the video moved. The call has to sit under job_needs_ffmpeg, and that decision has to
+    be a real function in the helper, not a comment."""
+    bad = []
+    if "def job_needs_ffmpeg(" not in helper:
+        bad.append("there is no job_needs_ffmpeg() in the helper")
+    m = re.search(r"\ndef start_download\(.*?(?=\ndef |\n# ---)", helper, re.S)
+    if not m:
+        return False, "start_download() is not in the helper"
+    body = m.group(0)
+    calls = body.count("wait_for_ffmpeg(job)")
+    guarded = re.findall(r"if\s+job_needs_ffmpeg\([^)]*\)\s*:\s*\n\s*wait_for_ffmpeg\(job\)", body)
+    if calls != 1:
+        bad.append("start_download waits for ffmpeg %d time(s)" % calls)
+    if len(guarded) != 1:
+        bad.append("the wait is not under a job_needs_ffmpeg guard")
+    if '"--ffmpeg-location", FFMPEG_DIR' in helper and "if FFMPEG_DIR:" not in body:
+        bad.append("--ffmpeg-location is passed without checking ffmpeg is there")
+    return (not bad), "; ".join(bad) or "the wait is guarded per job, and ffmpeg-location only when ffmpeg is there"
+
+
 ok, note = folder_add_takes_a_ticket(APP, H)
 rec("the folder add takes a ticket and the route reads one", ok, note)
 ok2, note2 = one_window_wiring(APP, H)
@@ -373,6 +398,14 @@ sched_app = APP.replace("async function resumeAllPaused(){",
                         "async function resumeAllPaused(){plWinOpen('x');")
 bad2_ok, bad2_note = one_window_wiring(sched_app, H)
 rec("the window check catches a scheduled start that opens one", bad2_ok is False, bad2_note[:110])
+
+ok3, note3 = ffmpeg_only_when_needed(H)
+rec("ffmpeg is fetched only by a job that will combine something", ok3, note3)
+
+old_wait = H.replace("if job_needs_ffmpeg(job, fmt):", "if True:")
+red_ok, red_note = ffmpeg_only_when_needed(old_wait)
+rec("the ffmpeg check catches a wait that runs for every video",
+    red_ok is False and old_wait != H, red_note[:110])
 
 print("\n%d failed of %d" % (sum(1 for r in res if not r), len(res)), flush=True)
 sys.exit(1 if any(not r for r in res) else 0)
