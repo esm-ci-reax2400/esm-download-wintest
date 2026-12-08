@@ -191,6 +191,7 @@ POST_FIELDS = {
     "/engine/verify": set(),
     "/app/update/check": set(),
     "/app/update/apply": set(),
+    "/app/rollback": set(),
     "/queue/": None,
 }
 
@@ -406,6 +407,83 @@ old_wait = H.replace("if job_needs_ffmpeg(job, fmt):", "if True:")
 red_ok, red_note = ffmpeg_only_when_needed(old_wait)
 rec("the ffmpeg check catches a wait that runs for every video",
     red_ok is False and old_wait != H, red_note[:110])
+
+# --- 1.2.19: the waiting list, the add window, and an update you can undo -----------------
+def add_destination_visible(app):
+    """The destination is a visible line in the add window, and the waiting list is first."""
+    if 'id="addQueue"' not in app:
+        return False, "the add window has no destination select"
+    more = section(app, 'id="addMore"', "</details>")
+    if more and 'id="addQueue"' in more:
+        return False, "the destination select is hidden inside More options"
+    sel = section(app, '<select id="addQueue"', "</select>")
+    if '<option value="">Waiting list</option>' not in sel:
+        return False, "the waiting list is not the first choice in the destination select"
+    return True, "visible, waiting list first"
+
+
+def start_all_wired(app):
+    if 'id="btnStartAll"' not in app:
+        return False, "there is no Start all button"
+    if "/queue/startall" not in app:
+        return False, "the Start all button does not call startall"
+    return True, ""
+
+
+def popup_closes_after_start(app):
+    """The add popup must close itself once the download moves, not stay open."""
+    if "function popupCloseWhenStarted" not in app:
+        return False, "there is no close-after-start step"
+    if "popupCloseWhenStarted();" not in app:
+        return False, "nothing calls the close-after-start step"
+    return True, ""
+
+
+def wait_slots_in_settings(app, helper):
+    if 'id="schSlots"' not in app:
+        return False, "Settings has no field for the number"
+    if "waitSlots" not in app:
+        return False, "the page never sends the number"
+    if "waitSlots" not in helper:
+        return False, "the helper does not keep the number"
+    return True, ""
+
+
+def rollback_before_update(helper):
+    """The copy has to be taken before the installer runs, and there must be a way back."""
+    if "def app_rollback_save" not in helper or "def app_rollback_apply" not in helper:
+        return False, "the helper has no rollback"
+    i = helper.find("    app_rollback_save()\n")
+    j = helper.find('subprocess.Popen([APP_UPDATE["file"]]')
+    if i < 0:
+        return False, "the copy is never taken before an update"
+    if j < 0 or i > j:
+        return False, "the copy is taken after the installer starts, not before"
+    if "/app/rollback" not in helper:
+        return False, "there is no route to go back"
+    return True, ""
+
+
+ok4, note4 = add_destination_visible(APP)
+rec("the add window shows where the download goes", ok4, note4)
+ok5, note5 = start_all_wired(APP)
+rec("Start all is a real button that starts the waiting list", ok5, note5)
+ok6, note6 = popup_closes_after_start(APP)
+rec("the add window closes itself once the download starts", ok6, note6)
+ok7, note7 = wait_slots_in_settings(APP, H)
+rec("the number of downloads at once is a setting", ok7, note7)
+ok8, note8 = rollback_before_update(H)
+rec("an update keeps the previous program files before it runs", ok8, note8)
+
+old_dest = APP.replace('<details id="addMore">', '<details id="addMore"><select id="addQueue"><option value="">Waiting list</option></select>', 1)
+red4, rnote4 = add_destination_visible(old_dest)
+rec("the destination check catches a select hidden behind More options", red4 is False, rnote4[:110])
+red5, rnote5 = start_all_wired(APP.replace('id="btnStartAll"', 'id="btnStartAllX"', 1))
+rec("the Start all check catches a window without the button", red5 is False, rnote5[:110])
+red6, rnote6 = popup_closes_after_start(APP.replace("popupCloseWhenStarted();", "", 1))
+rec("the close check catches a popup that never closes", red6 is False, rnote6[:110])
+red8, rnote8 = rollback_before_update(H.replace("    app_rollback_save()\n", "", 1))
+rec("the rollback check catches an update that keeps no copy", red8 is False, rnote8[:110])
 
 print("\n%d failed of %d" % (sum(1 for r in res if not r), len(res)), flush=True)
 sys.exit(1 if any(not r for r in res) else 0)

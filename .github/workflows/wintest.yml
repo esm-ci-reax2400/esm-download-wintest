@@ -110,6 +110,10 @@ jobs:
           $fw = $LASTEXITCODE
           Get-Content out\ffmpegwait.log -Encoding utf8 | Write-Host
           if ($fw -ne 0) { Add-Fail "suite tests/ffmpegwait.py failed (exit $fw) - see out\ffmpegwait.log" }
+          python tests/waitqueue.py > out\waitqueue.log 2>&1
+          $wq = $LASTEXITCODE
+          Get-Content out\waitqueue.log -Encoding utf8 | Write-Host
+          if ($wq -ne 0) { Add-Fail "suite tests/waitqueue.py failed (exit $wq) - see out\waitqueue.log" }
           python tests/oldproof.py > out\oldproof.log 2>&1
           $op = $LASTEXITCODE
           Get-Content out\oldproof.log -Encoding utf8 | Write-Host
@@ -367,7 +371,7 @@ jobs:
           # last run first, so whatever they used to inherit is not there
           $suites = @('update','manga_sec','manga','blkomlive','sweep','extradirs','extget','exttoken','ytsend','blext','picker','ui',
                       'nonascii','pageadd','stagebc','secrets_dpapi','settings_state','features','matrix','manifest_guard',
-                      'oldproof','ffmpegwait','engineact','dlrefuse','srcguard','audit_stub','round3','launcher_ident','addpath','gate')
+                      'oldproof','ffmpegwait','waitqueue','engineact','dlrefuse','srcguard','audit_stub','round3','launcher_ident','addpath','gate')
           foreach ($s in $suites) {
             $sw = [Diagnostics.Stopwatch]::StartNew()
             python "tests/$s.py" > "out\$s.log" 2>&1

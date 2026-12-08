@@ -18,6 +18,7 @@ says nothing about the surface that calls it.
 | The batch window's folder | `extradirs.py` posts what the window posts, and `srcguard.py` checks the field names the window sends are the fields the route reads |
 | The folder picker (Change... in the add and batch windows) | `extradirs.py` asks `/dirs` for a ticket the way the picker does and adds through it; `srcguard.py` checks the window posts a ticket and not a path |
 | The playlist progress window | `srcguard.py` checks the window opens from Download now and from Resume, from nothing automatic, one per job, and that the helper refuses a second window before it spawns one |
+| The waiting list and the queue choice in the add window | `waitqueue.py` runs the real runner with the engine and the extractor stubbed: the number in Settings, the automatic start as a slot frees, a row held by hand, Start all, and an add with no destination landing in the waiting list. `srcguard.py` checks the destination is a visible line in the add window, the Start all button, the close-after-start step, and the copy taken before an update |
 | The installer and uninstaller | `manifest_guard.py`, the uninstall step, `oldproof.py` on the old build |
 
 A static check is the weaker form and is only used for shapes that must never come back even
